@@ -51,6 +51,7 @@ from .stores.rate_limit import WrongCodeRateLimit
 from .stores.state_store import StateStore
 from .tools.oidc_client import OIDCClient
 from .tools.types import OIDCWelcomeOptions
+from .websocket import async_register_websocket_commands
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -226,6 +227,9 @@ async def _setup_oidc_provider(hass: HomeAssistant, my_config: dict):
     )
 
     _LOGGER.info("Registered OIDC views")
+
+    # Allow clients to read the claims that were captured for their own user
+    async_register_websocket_commands(hass)
 
     take_over_authorize_page(
         hass, provider, force_https, has_trusted_networks_provider_first
