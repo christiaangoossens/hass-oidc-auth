@@ -22,7 +22,7 @@
     {% block layout %}
     <div class="w-full {% block width %}max-w-sm{% endblock %}">
         <div class="flex items-center justify-center mb-8">
-            <img src="{{ "/static/auth_oidc/icon.png" | static_url }}" alt="" class="h-14 w-14">
+            <img src="{{ icon_url }}" alt="" class="h-14 w-14">
         </div>
         <div class="bg-card text-foreground border border-divider rounded-xl p-4">
             {% block content %}{% endblock %}
