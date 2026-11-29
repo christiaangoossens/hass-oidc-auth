@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Returning to the app{% endblock %}
+{% block content %}
+<div class="text-center">
+    <h1 class="mb-4 text-3xl font-normal">You're logged in</h1>
+    <p class="mb-6 text-base text-muted">Returning you to the Home Assistant app\u2026</p>
+    <p class="text-sm text-muted">
+        <a id="return-to-app-link" href="#"
+           class="text-primary underline">Tap here to return to the app</a>
+        if you aren't returned automatically.
+    </p>
+</div>
+<script>
+  // Bring the app to the foreground and complete its login.
+  // Android: Google opens in Chrome, so the app WebView keeps its poll
+  // alive and completes the login itself; here we only bring the app
+  // forward via an intent URL.
+  // iOS: Google loads INSIDE the app WebView, destroying the redirect
+  // page and its poll. So this page (in the WebView) POSTs to finish
+  // itself; the finish handler redirects to the app authorize URL,
+  // which the iOS app intercepts to complete the login.
+  (function () {
+    var ua = navigator.userAgent || "";
+    var isIOS = /iPhone|iPad|iPod/.test(ua);
+    if (isIOS) {
+      var form = document.createElement("form");
+      form.method = "POST";
+      form.action = "/auth/oidc/finish";
+      document.body.appendChild(form);
+      setTimeout(function () { form.submit(); }, 800);
+      return;
+    }
+    var appUrl = "intent://#Intent;package=io.homeassistant.companion.android;end";
+    var link = document.getElementById("return-to-app-link");
+    if (link) link.href = appUrl;
+    setTimeout(function () {
+      window.location.href = appUrl;
+    }, 800);
+  })();
+</script>
+{% endblock %}

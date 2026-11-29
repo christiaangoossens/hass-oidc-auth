@@ -31,7 +31,21 @@ class OIDCFinishView(HomeAssistantView):
         if not state_id:
             return await error_response("missing_state_cookie")
 
-        return await template_response("finish", {})
+        # App login, seen in Chrome: the browser login is done. Bring the
+        # user back to the app, which completes its own login via its poll.
+        # No code is handed back and nothing is minted here.
+        if self.state_store.get_device_code_for_state(state_id, request.remote):
+            return await template_response("return_to_app", {})
+
+        # No code (web/desktop login): skip the finish page and go straight
+        # to the desktop console.
+        redirect_uri = self.state_store.get_redirect_uri_for_state(
+            state_id, request.remote
+        )
+        if not redirect_uri:
+            return await error_response("invalid_state")
+        redirect_uri = concat_url_query(redirect_uri, "skip_oidc_redirect=true")
+        raise web.HTTPFound(location=redirect_uri)
 
     async def post(self, request: web.Request) -> web.Response:
         """Receive response."""

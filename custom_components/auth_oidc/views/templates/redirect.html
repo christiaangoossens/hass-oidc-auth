@@ -14,9 +14,50 @@
 </div>
 <script>
     // Redirect after loading the page to show the redirect visual
+    // For app logins, wait for the SSE poll (below) to establish first;
+    // an immediate navigation aborts the EventSource before it connects.
+    var redirectDelay = {% if is_app_login %}1000{% else %}0{% endif %};
     setTimeout(() => {
         const auth_url = decodeURIComponent("{{ url }}");
         window.location.href = auth_url;
-    }, 0);
+    }, redirectDelay);
 </script>
+{% if is_app_login %}
+<script>
+  // App login: this page stays in the app WebView while Chrome does the
+  // Google login. Poll for completion; when the browser login lands on
+  // the shared state, auto-submit to finish so the app logs in here.
+  // (No typing: the device code is only a marker.)
+  (function () {
+    var STREAM_URL = "/auth/oidc/device-sse";
+    var done = false;
+    var source = null;
+    function finishLogin() {
+      if (done) return;
+      done = true;
+      if (source) source.close();
+      var form = document.createElement("form");
+      form.method = "POST";
+      form.action = "/auth/oidc/finish";
+      document.body.appendChild(form);
+      form.submit();
+    }
+    function connect() {
+      if (done) return;
+      if (source) source.close();
+      source = new EventSource(STREAM_URL);
+      source.addEventListener("ready", finishLogin);
+      source.addEventListener("error", function () {
+        if (source && source.readyState === EventSource.CLOSED) {
+          setTimeout(connect, 2000);
+        }
+      });
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible" && !done) connect();
+    });
+    connect();
+  })();
+</script>
+{% endif %}
 {% endblock %}

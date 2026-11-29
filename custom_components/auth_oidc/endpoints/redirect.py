@@ -57,7 +57,13 @@ class OIDCRedirectView(HomeAssistantView):
                 if not self.state_store.set_flow_for_state(state_id, flow, req.remote):
                     return await error_response("invalid_state")
 
-                return await template_response("redirect", {"url": quote(auth_url)})
+                is_app_login = bool(
+                    self.state_store.get_device_code_for_state(state_id, req.remote)
+                )
+                return await template_response(
+                    "redirect",
+                    {"url": quote(auth_url), "is_app_login": is_app_login},
+                )
         except RuntimeError:
             pass
 

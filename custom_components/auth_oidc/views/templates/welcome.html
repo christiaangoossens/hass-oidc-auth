@@ -6,7 +6,27 @@
 {% block content %}
 {% import "_alert.html" as ui %}
 <div class="text-center">
-    {% if code %}
+    {% if is_phone_browser %}
+        <p class="mb-4 text-base">You're on a phone. Use the Home Assistant app, or continue in the browser.</p>
+        {% if phone_platform == "android" %}
+        <a id="go-to-app-button" href="https://play.google.com/store/apps/details?id=io.homeassistant.companion.android" class="
+            inline-flex items-center justify-center w-full h-10 px-4 mb-3 bg-primary text-white font-medium leading-none rounded-full
+            transition-colors duration-150 ease-out hover:bg-primary-hover
+            focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
+        ">Go to app</a>
+        {% elif phone_platform == "ios" %}
+        <a id="go-to-app-button" href="https://apps.apple.com/us/app/home-assistant/id1099568401" class="
+            inline-flex items-center justify-center w-full h-10 px-4 mb-3 bg-primary text-white font-medium leading-none rounded-full
+            transition-colors duration-150 ease-out hover:bg-primary-hover
+            focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
+        ">Go to app</a>
+        {% endif %}
+        <a id="go-to-desktop-button" href="/auth/oidc/redirect" class="
+            inline-flex items-center justify-center w-full h-10 px-4 bg-card text-foreground font-medium leading-none rounded-full
+            border border-divider transition-colors duration-150 ease-out hover:bg-input
+            focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
+        ">Go to desktop mode</a>
+    {% elif code %}
         <div>
             <p id="device-instructions">{{ t('welcome.device_instructions') }}</p>
             <div class="mt-4 text-3xl tracking-wide font-medium bg-input border border-divider rounded-lg py-4 px-6 inline-block" id="device-code">

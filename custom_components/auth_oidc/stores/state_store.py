@@ -185,6 +185,13 @@ class StateStore:
 
         return None
 
+    def get_device_code_for_state(self, state_id: str, ip: str | None) -> str | None:
+        """Get the device code for a given state_id, if it has one."""
+        state = self._data.get(state_id)
+        if state and self._is_valid(state, ip):
+            return state.get("device_code")
+        return None
+
     def is_state_valid(self, state_id: str, ip: str | None) -> bool:
         """Check if a state exists, belongs to this IP, and is not expired."""
         state = self._data.get(state_id)

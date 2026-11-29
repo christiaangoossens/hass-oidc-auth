@@ -143,9 +143,24 @@ class OIDCWelcomeView(HomeAssistantView):
             state_id, secure=self.force_https or req.url.scheme == "https"
         )
 
+        # A phone browser (not the Companion App) gets a choice: open the
+        # app, or continue in the browser.
+        ua = req.headers.get("User-Agent", "")
+        phone_platform = None
+        if "Home Assistant/" not in ua:
+            if "Android" in ua:
+                phone_platform = "android"
+            elif "iPhone" in ua or "iPad" in ua:
+                phone_platform = "ios"
+        is_phone_browser = phone_platform is not None
+
         # On desktop, go straight to OIDC if the login page has nothing else to offer
         can_offer_other_login = self.oidc_provider.can_offer_other_login(req)
-        if not is_mobile and (self.prefers_skipping or not can_offer_other_login):
+        if (
+            not is_mobile
+            and not is_phone_browser
+            and (self.prefers_skipping or not can_offer_other_login)
+        ):
             raise web.HTTPFound(
                 location=get_url("/auth/oidc/redirect", self.force_https),
                 headers=cookie_header,
@@ -155,10 +170,19 @@ class OIDCWelcomeView(HomeAssistantView):
         # First generate code if mobile
         code = None
         if is_mobile:
-            # Create a code to login
+            # Create a code to login. It is an internal marker only, never
+            # shown or typed: it links the browser login to this app's
+            # waiting page via the shared state.
             code = self.state_store.create_device_code(state_id)
             if not code:
                 return await error_response("device_code_failed", status=500)
+            # Hand off to Google in Chrome. The redirect page JS-navigates
+            # to Google; the app ejects that to Chrome. The app WebView
+            # stays on the redirect page, which polls for completion.
+            raise web.HTTPFound(
+                location=get_url("/auth/oidc/redirect", self.force_https),
+                headers=cookie_header,
+            )
 
         other_link = None
         if can_offer_other_login:
@@ -171,6 +195,8 @@ class OIDCWelcomeView(HomeAssistantView):
                 "name": self.oidc_provider.name,
                 "other_link": other_link,
                 "code": code,
+                "is_phone_browser": is_phone_browser,
+                "phone_platform": phone_platform,
             },
         )
         response.headers.update(cookie_header)

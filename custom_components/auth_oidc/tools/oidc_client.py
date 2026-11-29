@@ -632,6 +632,11 @@ class OIDCClient:  # pylint: disable=too-many-instance-attributes
                 "state": state,
                 # Nonce is always set in accordance with OpenID Connect Core 1.0
                 "nonce": nonce,
+                # Force Google to show the account chooser instead of
+                # silently re-using an existing session. Otherwise HA
+                # logout does not stick: Google re-authenticates silently
+                # and you are logged straight back in. (2026-11-29.)
+                "prompt": "select_account",
             }
 
             # We always want to use PKCE (RFC 7636), unless it's disabled for compatibility.

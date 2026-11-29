@@ -7,7 +7,12 @@ from homeassistant.components.http import HomeAssistantView
 
 from ..provider import OpenIDAuthProvider
 from ..stores.state_store import StateStore
-from ..tools.helpers import error_response, get_url, get_valid_state_id
+from ..tools.helpers import (
+    error_response,
+    get_url,
+    get_valid_state_id,
+    state_cookie_header,
+)
 from ..tools.oidc_client import OIDCClient
 
 PATH = "/auth/oidc/callback"
@@ -37,8 +42,20 @@ class OIDCCallbackView(HomeAssistantView):
     async def get(self, request: web.Request) -> web.Response:  # pylint: disable=too-many-return-statements
         """Receive response."""
 
-        # Get cookie to get the state_id
-        state_id = get_valid_state_id(request, self.state_store)
+        # Prefer the `state` Google echoes back: it is the state for this
+        # login. The cookie can be stale from an earlier attempt (after a
+        # full logout the old cookie survives while Google echoes the new
+        # state), which causes a state_mismatch ("possible CSRF attack").
+        # Only trust an echoed state that validates (exists, unexpired,
+        # IP matches). Fall back to the cookie when it does not validate
+        # (e.g. Chrome has no cookie because it lives in the app WebView).
+        echoed = request.query.get("state")
+        if echoed and self.state_store.get_redirect_uri_for_state(
+            echoed, request.remote
+        ):
+            state_id = echoed
+        else:
+            state_id = get_valid_state_id(request, self.state_store)
         if not state_id:
             return await error_response("missing_state_cookie")
 
@@ -110,4 +127,9 @@ class OIDCCallbackView(HomeAssistantView):
         if not success:
             return await error_response("save_user_info_failed", status=500)
 
-        raise web.HTTPFound(get_url("/auth/oidc/finish", self.force_https))
+        raise web.HTTPFound(
+            get_url("/auth/oidc/finish", self.force_https),
+            headers=state_cookie_header(
+                state_id, secure=self.force_https or request.url.scheme == "https"
+            ),
+        )
