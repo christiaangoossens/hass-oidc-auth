@@ -635,7 +635,7 @@ class OIDCClient:  # pylint: disable=too-many-instance-attributes
                 # Force Google to show the account chooser instead of
                 # silently re-using an existing session. Otherwise HA
                 # logout does not stick: Google re-authenticates silently
-                # and you are logged straight back in. (2026-11-29.)
+                # and you are logged straight back in.
                 "prompt": "select_account",
             }
 
