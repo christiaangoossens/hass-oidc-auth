@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ t('device.title') }}{% endblock %}
+{% block head %}
+{{ super() }}
+{% endblock %}
+{% block content %}
+{% import "_alert.html" as ui %}
+<div>
+    <h1 class="mb-4 text-center text-3xl font-normal">{{ t('device.heading') }}</h1>
+    {% if error %}
+        <div id="device-code-error" class="mb-4">
+            {% call ui.alert('error') %}{{ t('device.' ~ error) }}{% endcall %}
+        </div>
+    {% endif %}
+    <form method="post">
+        <label for="device-code-input" class="mb-2 block text-sm text-muted">{{ t('device.instructions') }}</label>
+        <input
+            type="text"
+            id="device-code-input"
+            name="code"
+            required
+            autofocus
+            maxlength="{{ max_length }}"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            placeholder="123456"
+            class="mb-4 h-14 w-full rounded-t-lg border-b-2 border-input-border bg-input px-4 text-center text-base
+                tracking-[0.15em] text-foreground placeholder:text-muted transition-colors
+                hover:bg-input-hover focus:border-primary focus:outline-none"
+        >
+        <button
+            id="device-code-continue"
+            type="submit"
+            class="inline-flex items-center justify-center w-full h-10 px-4 bg-primary text-white font-medium leading-none rounded-full
+                transition-colors duration-150 ease-out hover:bg-primary-hover
+                focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
+                hover:cursor-pointer"
+        >
+            {{ t('device.continue_button') }}
+        </button>
+    </form>
+</div>
+{% endblock %}

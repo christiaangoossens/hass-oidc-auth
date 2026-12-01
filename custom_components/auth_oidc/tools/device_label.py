@@ -2,7 +2,8 @@
 
 import re
 
-UNIDENTIFIED = "Unidentified mobile device"
+from ..views.i18n import Translator
+from .types import DeviceLabel
 
 # The apps append their token at the end, so a long user agent is cut from the front
 MAX_USER_AGENT_LENGTH = 512
@@ -16,9 +17,16 @@ _SAFE_FIELD = re.compile(r"[A-Za-z0-9 ._+-]{1,40}", re.ASCII)
 
 APPLE_SYSTEMS = ("iOS", "iPadOS", "macOS")
 
+UNIDENTIFIED: DeviceLabel = {
+    "model": None,
+    "platform": None,
+    "system": None,
+    "app_version": None,
+}
 
-def device_label(user_agent: str | None) -> str:
-    """Return a label like "Pixel 8 (Android 15, HA app 2026.11.1)".
+
+def parse_device_label(user_agent: str | None) -> DeviceLabel:
+    """Return what the user agent tells about the app, like model and Android version.
 
     The user agent is sent by the app itself, so the label is information for the
     user and never a security check. Parts that can't be read are left out.
@@ -32,43 +40,69 @@ def device_label(user_agent: str | None) -> str:
 
     version, details = tokens[-1]
     parts = [_clean(part) for part in details.split(";")]
+    label = _android_label(parts) or _apple_label(parts) or UNIDENTIFIED
 
-    app_version = _clean(version)
-    app_details = [f"HA app {app_version}"] if app_version else []
-
-    label = _android_label(parts, app_details) or _apple_label(parts, app_details)
-    if label:
-        return label
-
-    return _compose(UNIDENTIFIED, app_details)
+    return {**label, "app_version": _clean(version)}
 
 
-def _android_label(parts: list[str | None], app_details: list[str]) -> str | None:
-    """Label for "Android <release>; <model>", or None if it isn't Android."""
+def format_device_label(label: DeviceLabel, t: Translator) -> str | None:
+    """Return the label as text, like "Pixel 8 (Android 15, HA app 2026.11.1)".
+
+    Returns None when nothing about the app is known."""
+    details = []
+    if label["system"]:
+        details.append(label["system"])
+
+    if label["app_version"]:
+        details.append(t("device_label.app_version", version=label["app_version"]))
+
+    name = device_name(label, t)
+    if name is None and details:
+        name = t("device_label.unidentified")
+
+    if name is None:
+        return None
+
+    return f"{name} ({', '.join(details)})" if details else name
+
+
+def device_name(label: DeviceLabel, t: Translator) -> str | None:
+    """Return the short name, like "Pixel 8" or "iOS device", or None if unknown."""
+    if label["model"]:
+        return label["model"]
+
+    if label["platform"]:
+        return t("device_label.platform_device", platform=label["platform"])
+
+    return None
+
+
+def _android_label(parts: list[str | None]) -> DeviceLabel | None:
+    """Parts of "Android <release>; <model>", or None if it isn't Android."""
     system = parts[0]
     if system is None or system.split(" ")[0] != "Android":
         return None
 
-    model = parts[1] if len(parts) > 1 else None
-    return _compose(model or "Android device", [system, *app_details])
+    return {
+        "model": parts[1] if len(parts) > 1 else None,
+        "platform": "Android",
+        "system": system,
+        "app_version": None,
+    }
 
 
-def _apple_label(parts: list[str | None], app_details: list[str]) -> str | None:
-    """Label for "...; iOS <x.y.z>", or None if it isn't an Apple system."""
+def _apple_label(parts: list[str | None]) -> DeviceLabel | None:
+    """Parts of "...; iOS <x.y.z>", or None if it isn't an Apple system."""
     system = parts[-1]
     if system is None or system.split(" ")[0] not in APPLE_SYSTEMS:
         return None
 
-    name = system.split(" ")[0]
-    return _compose(f"{name} device", [system, *app_details])
-
-
-def _compose(name: str, details: list[str]) -> str:
-    """Join the name and its details as "name (detail, detail)"."""
-    if not details:
-        return name
-
-    return f"{name} ({', '.join(details)})"
+    return {
+        "model": None,
+        "platform": system.split(" ")[0],
+        "system": system,
+        "app_version": None,
+    }
 
 
 def _clean(value: str) -> str | None:

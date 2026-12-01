@@ -5,18 +5,27 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 
 from custom_components.auth_oidc.stores.state_store import (
-    MAX_DEVICE_CODE_ATTEMPTS,
+    MAX_DEVICE_LIFETIME,
     MAX_STATES,
+    STATE_TTL,
     StateStore,
     client_network,
 )
-from custom_components.auth_oidc.tools.types import OIDCFlow, UserDetails
+from custom_components.auth_oidc.tools.types import DeviceLabel, OIDCFlow, UserDetails
 
 TEST_IP = "127.0.0.1"
+BROWSER_IP = "192.168.1.20"
 TEST_FLOW: OIDCFlow = {"code_verifier": "verifier", "nonce": "nonce"}
+PIXEL: DeviceLabel = {
+    "model": "Pixel 8",
+    "platform": "Android",
+    "system": "Android 15",
+    "app_version": None,
+}
 
 
 @pytest.fixture(name="state_store")
@@ -53,18 +62,49 @@ def make_user(sub: str) -> UserDetails:
 def create_device_state(state_store: StateStore) -> tuple[str, str]:
     """Create a state with a device code, as a mobile device would."""
     state_id = state_store.create_state("https://example.com/device", TEST_IP)
-    code = state_store.create_device_code(state_id, "Pixel 8 (Android 15)")
+    code = state_store.create_device_code(state_id, PIXEL)
     assert code is not None
 
     return state_id, code
 
 
 def create_ready_state(state_store: StateStore, user: UserDetails) -> str:
-    """Create a state that completed the OIDC login, as the approving browser would."""
+    """Create a state that completed the OIDC login, as a desktop browser would."""
     state_id = state_store.create_state("https://example.com/browser", TEST_IP)
     assert state_store.set_userinfo_for_state(state_id, user)
 
     return state_id
+
+
+def log_in_for_device(
+    state_store: StateStore, device_state: str, code: str, user: UserDetails
+) -> str:
+    """Enter the code and log in on a browser, as the callback does.
+
+    Returns the browser's state, which waits for the confirmation."""
+    browser_state = state_store.link_device_code(code, BROWSER_IP)
+    assert browser_state is not None
+    assert state_store.hold_for_confirmation(device_state, browser_state, user)
+
+    return browser_state
+
+
+def get_confirm_token(state_store: StateStore, browser_state: str) -> str:
+    """Show the confirmation on the browser and return its token."""
+    confirmation = state_store.start_confirmation(browser_state, BROWSER_IP)
+    assert confirmation is not None
+
+    return confirmation["token"]
+
+
+def other_code(code: str) -> str:
+    """Return a code that differs from the given one."""
+    return "000000" if code != "000000" else "111111"
+
+
+def expiration(state_store: StateStore, state_id: str) -> datetime:
+    """Return when a state expires."""
+    return datetime.fromisoformat(state_store.get_data()[state_id]["expiration"])
 
 
 async def test_state_store_generate_and_receive_state(state_store: StateStore):
@@ -86,57 +126,184 @@ async def test_state_store_generate_and_receive_state(state_store: StateStore):
     assert state_id not in state_store.get_data()
 
 
-async def test_state_store_generate_code_and_link_state(state_store: StateStore):
-    """Test generating a device code and linking another state to it."""
+async def test_state_store_signs_in_a_device_after_confirmation(
+    state_store: StateStore,
+):
+    """A browser enters the code and logs in, the device gets the user on Confirm."""
     user = make_user("user2")
-    donor_state = create_ready_state(state_store, user)
-    target_state, code = create_device_state(state_store)
-
+    device_state, code = create_device_state(state_store)
     assert len(code) == 6
     assert code.isdigit()
 
-    assert state_store.link_state_to_code(donor_state, code, TEST_IP) is True
-    assert donor_state not in state_store.get_data()
-    assert state_store.is_state_ready(target_state, TEST_IP) is True
-    assert state_store.pop_userinfo_for_state(target_state, TEST_IP) == user
-    assert target_state not in state_store.get_data()
+    browser_state = log_in_for_device(state_store, device_state, code, user)
+    assert state_store.get_linked_device(browser_state) == device_state
+
+    confirmation = state_store.start_confirmation(browser_state, BROWSER_IP)
+    assert confirmation is not None
+    assert confirmation["device_label"] == PIXEL
+    assert confirmation["device_ip"] == TEST_IP
+    assert confirmation["user_details"] == user
+
+    assert state_store.confirm_device(browser_state, BROWSER_IP, confirmation["token"])
+    assert browser_state not in state_store.get_data()
+    assert state_store.is_state_ready(device_state, TEST_IP)
+    assert state_store.pop_userinfo_for_state(device_state, TEST_IP) == user
 
 
-async def test_state_store_link_state_returns_false_for_wrong_code(
-    state_store: StateStore,
-):
-    """Test linking fails when the device code does not match any state."""
-    donor_state = create_ready_state(state_store, make_user("user3"))
-    target_state, code = create_device_state(state_store)
+async def test_state_store_wrong_code_creates_no_state(state_store: StateStore):
+    """A wrong code gives no state, so wrong codes can't fill the store."""
+    device_state, code = create_device_state(state_store)
     wrong_code = "000000" if code != "000000" else "111111"
 
-    assert state_store.link_state_to_code(donor_state, wrong_code, TEST_IP) is False
-    assert donor_state in state_store.get_data()
-    assert state_store.is_state_ready(target_state, TEST_IP) is False
+    assert state_store.link_device_code(wrong_code, BROWSER_IP) is None
+    assert list(state_store.get_data()) == [device_state]
 
 
-async def test_state_store_throttles_device_code_link_attempts(
+async def test_state_store_device_waiting_for_confirmation_cannot_log_in(
     state_store: StateStore,
 ):
-    """Test that repeated wrong device codes are throttled per state."""
-    donor_state = create_ready_state(state_store, make_user("user-throttle"))
+    """Until Confirm, the device is not ready, keeps its state and can't start over."""
+    device_state, code = create_device_state(state_store)
+    log_in_for_device(state_store, device_state, code, make_user("waiting"))
+
+    assert not state_store.is_state_ready(device_state, TEST_IP)
+    assert state_store.pop_userinfo_for_state(device_state, TEST_IP) is None
+    assert not state_store.set_flow_for_state(device_state, TEST_FLOW, TEST_IP)
+    assert device_state in state_store.get_data()
+
+
+async def test_state_store_confirm_token_with_other_characters_is_wrong(
+    state_store: StateStore,
+):
+    """A token with non-ASCII characters is a wrong token, not an error."""
+    device_state, code = create_device_state(state_store)
+    browser_state = log_in_for_device(state_store, device_state, code, make_user("t"))
+    token = get_confirm_token(state_store, browser_state)
+
+    assert not state_store.confirm_device(browser_state, BROWSER_IP, "ü" + token)
+
+
+async def test_state_store_only_the_logged_in_browser_confirms(
+    state_store: StateStore,
+):
+    """The confirmation belongs to the browser state and IP that logged in."""
+    device_state, code = create_device_state(state_store)
+    browser_state = log_in_for_device(state_store, device_state, code, make_user("b"))
+    token = get_confirm_token(state_store, browser_state)
+
+    assert state_store.start_confirmation(browser_state, "10.0.0.1") is None
+    assert not state_store.confirm_device(browser_state, "10.0.0.1", token)
+    assert not state_store.confirm_device(device_state, TEST_IP, token)
+    assert state_store.start_confirmation("unknown", BROWSER_IP) is None
+
+
+async def test_state_store_signing_in_extends_the_device_within_its_lifetime(
+    state_store: StateStore, freezer: FrozenDateTimeFactory
+):
+    """Entering the code and confirming give the device more time, up to a limit."""
+    start = datetime.now(UTC)
+    device_state, code = create_device_state(state_store)
+
+    freezer.tick(timedelta(minutes=4))
+    state_store.link_device_code(code, BROWSER_IP)
+    assert expiration(state_store, device_state) == start + timedelta(minutes=9)
+
+    freezer.tick(timedelta(minutes=4))
+    state_store.link_device_code(code, BROWSER_IP)
+    assert expiration(state_store, device_state) == start + timedelta(minutes=13)
+
+    freezer.tick(timedelta(minutes=4))
+    browser_state = log_in_for_device(state_store, device_state, code, make_user("x"))
+    assert expiration(state_store, device_state) == start + MAX_DEVICE_LIFETIME
+
+    token = get_confirm_token(state_store, browser_state)
+    assert state_store.confirm_device(browser_state, BROWSER_IP, token)
+    assert expiration(state_store, device_state) == start + MAX_DEVICE_LIFETIME
+
+
+async def test_state_store_confirming_gives_the_device_time_to_finish(
+    state_store: StateStore, freezer: FrozenDateTimeFactory
+):
+    """A device confirmed just before it expires still has time to finish its login."""
+    start = datetime.now(UTC)
+    device_state, code = create_device_state(state_store)
+    browser_state = log_in_for_device(state_store, device_state, code, make_user("y"))
+
+    freezer.tick(timedelta(minutes=4))
+    token = get_confirm_token(state_store, browser_state)
+    assert state_store.confirm_device(browser_state, BROWSER_IP, token)
+
+    assert expiration(state_store, device_state) == start + timedelta(minutes=6)
+
+
+async def test_state_store_desktop_logins_are_not_extended(
+    state_store: StateStore, freezer: FrozenDateTimeFactory
+):
+    """Only a device that is being signed in gets more time."""
+    start = datetime.now(UTC)
+    [state_id] = create_states(state_store, 1)
+
+    freezer.tick(timedelta(minutes=4))
+    state_store.link_device_code("123456", BROWSER_IP)
+
+    assert expiration(state_store, state_id) == start + STATE_TTL
+
+
+async def test_state_store_device_holding_a_user_keeps_it(state_store: StateStore):
+    """A user that waits for confirmation isn't replaced by another login."""
+    user = make_user("held")
+    device_state, code = create_device_state(state_store)
+    log_in_for_device(state_store, device_state, code, user)
+
+    assert not state_store.set_userinfo_for_state(device_state, make_user("other"))
+    assert state_store.get_data()[device_state]["user_details"] == user
+
+
+async def test_state_store_logging_in_gives_time_to_confirm(
+    state_store: StateStore, freezer: FrozenDateTimeFactory
+):
+    """After a slow login, the device and the browser still have time to confirm."""
+    start = datetime.now(UTC)
+    device_state, code = create_device_state(state_store)
+    browser_state = state_store.link_device_code(code, BROWSER_IP)
+    assert browser_state is not None
+
+    freezer.tick(timedelta(minutes=4, seconds=30))
+    assert state_store.hold_for_confirmation(
+        device_state, browser_state, make_user("slow")
+    )
+
+    expected = start + timedelta(minutes=6, seconds=30)
+    assert expiration(state_store, device_state) == expected
+    assert expiration(state_store, browser_state) == expected
+
+
+async def test_state_store_finds_only_devices_on_the_same_network_when_asked(
+    state_store: StateStore,
+):
+    """During a flood, a code only reaches a device on the browser's own network."""
     _, code = create_device_state(state_store)
-    wrong_code = "000000" if code != "000000" else "111111"
 
-    for _ in range(MAX_DEVICE_CODE_ATTEMPTS):
-        assert state_store.link_state_to_code(donor_state, wrong_code, TEST_IP) is False
+    assert (
+        state_store.link_device_code(code, BROWSER_IP, same_network_only=True) is None
+    )
+    assert state_store.link_device_code(code, None, same_network_only=True) is None
+    assert state_store.link_device_code(code, TEST_IP, same_network_only=True)
 
-    assert state_store.link_state_to_code(donor_state, code, TEST_IP) is False
-    assert state_store.has_device_code_attempts_left(donor_state, TEST_IP) is False
 
+async def test_state_store_entering_a_code_never_evicts_its_device(
+    state_store: StateStore,
+):
+    """In a full store, a wrong code evicts nothing, and the right one keeps its device."""
+    device_state, code = create_device_state(state_store)
+    create_states(state_store, MAX_STATES - 1)
+    states = list(state_store.get_data())
 
-async def test_state_store_unknown_state_has_no_attempts(state_store: StateStore):
-    """A state that doesn't exist, or belongs to another IP, can't link a device."""
-    state_id = create_ready_state(state_store, make_user("attempts"))
+    assert state_store.link_device_code(other_code(code), BROWSER_IP) is None
+    assert list(state_store.get_data()) == states
 
-    assert state_store.has_device_code_attempts_left(state_id, TEST_IP) is True
-    assert state_store.has_device_code_attempts_left(state_id, "10.0.0.1") is False
-    assert state_store.has_device_code_attempts_left("unknown", TEST_IP) is False
+    assert state_store.link_device_code(code, BROWSER_IP) is not None
+    assert device_state in state_store.get_data()
 
 
 async def test_state_store_new_login_forgets_previous_user(state_store: StateStore):
@@ -146,23 +313,6 @@ async def test_state_store_new_login_forgets_previous_user(state_store: StateSto
     assert state_store.set_flow_for_state(state_id, TEST_FLOW, TEST_IP)
 
     assert state_store.is_state_ready(state_id, TEST_IP) is False
-
-
-async def test_state_store_new_login_keeps_device_code_attempts(
-    state_store: StateStore,
-):
-    """Logging in again on the same state doesn't give new device code attempts."""
-    donor_state = create_ready_state(state_store, make_user("user-retry"))
-    _, code = create_device_state(state_store)
-    wrong_code = "000000" if code != "000000" else "111111"
-
-    for _ in range(MAX_DEVICE_CODE_ATTEMPTS):
-        state_store.link_state_to_code(donor_state, wrong_code, TEST_IP)
-
-    assert state_store.set_flow_for_state(donor_state, TEST_FLOW, TEST_IP)
-    assert state_store.set_userinfo_for_state(donor_state, make_user("user-retry"))
-
-    assert state_store.link_state_to_code(donor_state, code, TEST_IP) is False
 
 
 async def test_state_store_device_codes_are_unique(state_store: StateStore):
@@ -190,28 +340,11 @@ async def test_state_store_reuses_codes_of_expired_states(state_store: StateStor
 
 async def test_state_store_duplicate_codes_link_nothing(state_store: StateStore):
     """Duplicate codes (from before codes were unique) are a wrong code, not an error."""
-    donor_state = create_ready_state(state_store, make_user("user6"))
-    first_state, code = create_device_state(state_store)
+    _, code = create_device_state(state_store)
     second_state, _ = create_device_state(state_store)
     state_store.get_data()[second_state]["device_code"] = code
 
-    assert state_store.link_state_to_code(donor_state, code, TEST_IP) is False
-    assert state_store.is_state_ready(first_state, TEST_IP) is False
-    assert state_store.is_state_ready(second_state, TEST_IP) is False
-    assert state_store.get_data()[donor_state]["device_code_attempts"] == 1
-
-
-async def test_state_store_never_relinks_a_linked_device(state_store: StateStore):
-    """A device that already received a user can't be given another one."""
-    victim = make_user("victim")
-    target_state, code = create_device_state(state_store)
-    victim_donor = create_ready_state(state_store, victim)
-    assert state_store.link_state_to_code(victim_donor, code, TEST_IP)
-
-    attacker_donor = create_ready_state(state_store, make_user("attacker"))
-    assert state_store.link_state_to_code(attacker_donor, code, TEST_IP) is False
-
-    assert state_store.pop_userinfo_for_state(target_state, TEST_IP) == victim
+    assert state_store.link_device_code(code, BROWSER_IP) is None
 
 
 async def test_state_store_expired_state(state_store: StateStore):
@@ -354,15 +487,16 @@ def test_client_network(ip: str | None, network: str | None):
     assert client_network(ip) == network
 
 
-async def test_state_store_never_links_expired_device(state_store: StateStore):
-    """An expired device state can't receive a user, and the attempt counts."""
-    donor_state = create_ready_state(state_store, make_user("user9"))
+async def test_state_store_spares_a_device_that_is_being_signed_in(
+    state_store: StateStore,
+):
+    """A full store doesn't evict a device while a browser logs in for it."""
     device_state, code = create_device_state(state_store)
-    expire(state_store, device_state)
+    state_store.link_device_code(code, BROWSER_IP)
 
-    assert state_store.link_state_to_code(donor_state, code, TEST_IP) is False
-    assert state_store.get_data()[device_state]["user_details"] is None
-    assert state_store.get_data()[donor_state]["device_code_attempts"] == 1
+    create_states(state_store, MAX_STATES)
+
+    assert device_state in state_store.get_data()
 
 
 async def test_state_store_never_exceeds_max_states(state_store: StateStore):
@@ -407,7 +541,11 @@ async def test_state_store_flow_is_evicted_with_its_state(state_store: StateStor
 
 async def test_state_store_missing_keys(state_store: StateStore):
     """Test that missing keys raise correct responses."""
-    assert state_store.create_device_code("nonexistent", "Android device") is None
+    assert state_store.create_device_code("nonexistent", PIXEL) is None
     assert (
         state_store.set_userinfo_for_state("nonexistent", make_user("user5")) is False
+    )
+    assert state_store.get_linked_device("nonexistent") is None
+    assert not state_store.hold_for_confirmation(
+        "nonexistent", "nonexistent", make_user("user5")
     )

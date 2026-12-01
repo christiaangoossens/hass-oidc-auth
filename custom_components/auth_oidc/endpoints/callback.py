@@ -7,8 +7,16 @@ from homeassistant.components.http import HomeAssistantView
 
 from ..provider import OpenIDAuthProvider
 from ..stores.state_store import StateStore
-from ..tools.helpers import error_response, get_url, get_valid_state_id
+from ..tools.helpers import (
+    concat_url_query,
+    error_response,
+    get_url,
+    get_valid_state_id,
+)
 from ..tools.oidc_client import OIDCClient
+from ..tools.types import UserDetails
+from .device import PATH as DEVICE_PATH
+from .device_confirm import PATH as CONFIRM_PATH
 
 PATH = "/auth/oidc/callback"
 
@@ -105,9 +113,38 @@ class OIDCCallbackView(HomeAssistantView):
                 "user_not_allowed", status=403, reset_cookie=False
             )
 
-        # Finalize on the state
-        success = self.state_store.set_userinfo_for_state(state_id, user_details)
-        if not success:
+        # This browser entered a device code, the user confirms the device next
+        device_id = self.state_store.get_linked_device(state_id)
+        if device_id is not None:
+            return await self._hold_for_confirmation(device_id, state_id, user_details)
+
+        return await self._finish_login(request, state_id, user_details)
+
+    async def _finish_login(
+        self, request: web.Request, state_id: str, user_details: UserDetails
+    ) -> web.Response:
+        """Send the browser back to Home Assistant, which logs in with the state cookie."""
+        redirect_uri = self.state_store.get_redirect_uri_for_state(
+            state_id, request.remote
+        )
+        if not redirect_uri:
             return await error_response("save_user_info_failed", status=500)
 
-        raise web.HTTPFound(get_url("/auth/oidc/finish", self.force_https))
+        if not self.state_store.set_userinfo_for_state(state_id, user_details):
+            return await error_response("save_user_info_failed", status=500)
+
+        # Skip the OIDC redirect on the login page, to prevent loops
+        raise web.HTTPFound(concat_url_query(redirect_uri, "skip_oidc_redirect=true"))
+
+    async def _hold_for_confirmation(
+        self, device_id: str, state_id: str, user_details: UserDetails
+    ) -> web.Response:
+        """Give the device this user until it is confirmed, then show the confirmation.
+
+        The device may have expired during the login, or another browser was first."""
+        if not self.state_store.hold_for_confirmation(
+            device_id, state_id, user_details
+        ):
+            return await error_response("device_code_expired", retry_url=DEVICE_PATH)
+
+        raise web.HTTPFound(get_url(CONFIRM_PATH, self.force_https))

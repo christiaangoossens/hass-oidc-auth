@@ -7,9 +7,17 @@
 {% import "_alert.html" as ui %}
 <div class="text-center">
     {% if code %}
-        <div>
-            <p id="device-instructions">{{ t('welcome.device_instructions') }}</p>
-            <div class="mt-4 text-3xl tracking-wide font-medium bg-input border border-divider rounded-lg py-4 px-6 inline-block" id="device-code">
+        <div class="text-left">
+            {# The address is text, not a link: opening it here would leave the app's page #}
+            <ol id="device-instructions" class="list-decimal ps-6">
+                <li class="mb-6">
+                    {{ t('welcome.device_step_visit') }}
+                    <span id="device-url" class="block break-all font-medium text-primary select-all">{{ device_url }}</span>
+                    <span class="mt-1 block text-sm text-muted">{{ t('welcome.device_network_hint') }}</span>
+                </li>
+                <li>{{ t('welcome.device_step_code') }}</li>
+            </ol>
+            <div id="device-code" class="mt-4 w-full rounded-lg border border-divider bg-input py-4 text-center text-3xl font-medium tracking-wide">
                 {{ code }}
             </div>
             <div aria-live="polite">
@@ -20,13 +28,15 @@
                     {% call ui.alert('warning') %}{{ t('welcome.device_expired') }}{% endcall %}
                 </div>
             </div>
-            <button id="device-check-again" type="button"
-                data-checking="{{ t('welcome.device_checking') }}"
-                data-new-code="{{ t('welcome.device_new_code') }}"
-                class="
-                    mt-4 text-sm font-medium text-primary hover:cursor-pointer rounded
-                    focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
-                ">{{ t('welcome.device_check_again') }}</button>
+            <div class="text-center">
+                <button id="device-check-again" type="button"
+                    data-checking="{{ t('welcome.device_checking') }}"
+                    data-new-code="{{ t('welcome.device_new_code') }}"
+                    class="
+                        mt-4 text-sm font-medium text-primary hover:cursor-pointer rounded
+                        focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
+                    ">{{ t('welcome.device_check_again') }}</button>
+            </div>
         </div>
         <script src="{{ "/static/auth_oidc/device.js" | static_url }}"></script>
     {% else %}

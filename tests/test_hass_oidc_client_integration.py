@@ -19,13 +19,13 @@ from custom_components.auth_oidc.config.const import (
     CLIENT_ID,
     DISCOVERY_URL,
 )
-from custom_components.auth_oidc.stores.state_store import MAX_DEVICE_CODE_ATTEMPTS
 from custom_components.auth_oidc.tools.helpers import STATE_COOKIE_NAME
 from custom_components.auth_oidc.tools.oidc_client import (
     OIDCDiscoveryClient,
     OIDCDiscoveryInvalid,
 )
 
+from .integration import get_state_store
 from .mocks.oidc_server import MockOIDCServer, mock_oidc_responses
 
 EXAMPLE_CLIENT_ID = "http://example.com/"
@@ -129,24 +129,13 @@ async def login_with_oidc(hass: HomeAssistant, client) -> None:
 
 
 async def complete_callback_and_finish(client, code: str, state: str):
-    """Complete the callback and finish flow.
-
-    Returns:
-        The state_id cookie value after completion
-    """
+    """Complete the callback, which sends the browser straight back to Home Assistant."""
     resp = await client.get(
         f"/auth/oidc/callback?code={code}&state={state}",
         allow_redirects=False,
     )
     assert resp.status == 302
-    assert resp.headers["Location"].endswith("/auth/oidc/finish")
-
-    resp_finish = await client.get("/auth/oidc/finish", allow_redirects=False)
-    assert resp_finish.status == 200
-    finish_html = await resp_finish.text()
-    assert 'id="continue-on-this-device"' in finish_html
-    assert 'id="device-code-input"' in finish_html
-    assert 'id="approve-login-button"' in finish_html
+    assert resp.headers["Location"].endswith("skip_oidc_redirect=true")
 
 
 async def verify_back_redirect(client, expected_redirect_uri: str):
@@ -530,240 +519,25 @@ async def test_direct_jwks_fetch(hass: HomeAssistant):
         assert "keys" in jwks
 
 
-@pytest.mark.asyncio
-async def test_device_login_flow_two_browsers(hass: HomeAssistant, hass_client):
-    """Test device login flow with two separate browser sessions.
-
-    This simulates:
-    - Mobile device (Device 1) generating a device code and waiting via SSE
-    - Desktop browser (Device 2) completing full OAuth flow and linking the code
-    - Mobile device receiving ready event after code is linked
-    """
+async def test_device_waits_on_the_welcome_page(hass: HomeAssistant, hass_client):
+    """The app shows its code with everything the device script needs."""
     await setup(hass)
 
     with mock_oidc_responses():
-        # ==================== DEVICE 1: Mobile ====================
-        # Mobile client starts the login flow
         mobile_client = await hass_client()
         mobile_redirect_uri = create_redirect_uri(
             MOBILE_CLIENT_ID, get_test_origin(mobile_client)
         )
 
-        mobile_state, mobile_html, status = await get_welcome_for_client(
+        _, mobile_html, status = await get_welcome_for_client(
             mobile_client, mobile_redirect_uri
         )
         assert status == 200
-        assert mobile_state is not None
         assert 'id="device-instructions"' in mobile_html
         assert 'id="device-code"' in mobile_html
         for element_id in ("device-waiting", "device-expired", "device-check-again"):
             assert f'id="{element_id}"' in mobile_html
         assert "/static/auth_oidc/device.js?v=" in mobile_html
-
-        mobile_device_code = get_device_code(mobile_html)
-
-        # ==================== DEVICE 2: Desktop ====================
-        # Desktop client in a separate session
-        desktop_client = await hass_client()
-        desktop_redirect_uri = create_redirect_uri(
-            WEB_CLIENT_ID, get_test_origin(desktop_client)
-        )
-
-        desktop_state, _, status = await get_welcome_for_client(
-            desktop_client, desktop_redirect_uri
-        )
-        assert status in [200, 302]
-        assert desktop_state is not None
-
-        # Desktop goes through redirect to get the authorization URL
-        authorization_url = await get_redirect_auth_url(desktop_client)
-        assert authorization_url.startswith(MockOIDCServer.get_authorize_url())
-
-        # Desktop gets the authorization code from OIDC provider
-        desktop_code = await get_code_from_provider(hass, authorization_url)
-
-        await complete_callback_and_finish(desktop_client, desktop_code, desktop_state)
-
-        # ==================== Mobile Device Finalizes Flow ====================
-        # Mobile device polls SSE and keeps the connection open throughout
-        resp_sse = await mobile_client.get(
-            "/auth/oidc/device-sse", allow_redirects=False
-        )
-        assert resp_sse.status == 200
-
-        # Listen for waiting events for up to 5 seconds
-        await listen_for_sse_events(resp_sse, "waiting", timeout_seconds=5)
-
-        # Actually submit the mobile code using POST
-        resp_code = await desktop_client.post(
-            "/auth/oidc/finish",
-            data={"device_code": mobile_device_code},
-            allow_redirects=False,
-        )
-        assert resp_code.status == 200
-        assert resp_code.headers.get("Content-Type", "").startswith("text/html")
-        html_code = await resp_code.text()
-        assert 'id="mobile-success-message"' in html_code
-        assert 'id="restart-login-button"' in html_code
-
-        # ==================== Mobile Device Receives Ready Event ====================
-        # After desktop flow is completed, mobile SSE should receive a ready event on same connection
-        await listen_for_sse_events(resp_sse, "ready", timeout_seconds=5)
-
-        # POST to finish without any POST body should result in 302 back to the original redirect_uri
-        await verify_back_redirect(mobile_client, mobile_redirect_uri)
-
-
-@pytest.mark.asyncio
-async def test_finish_rejects_device_code_when_state_not_ready(
-    hass: HomeAssistant, hass_client
-):
-    """Submitting a device code must fail if callback did not complete for this browser."""
-    await setup(hass)
-
-    with mock_oidc_responses():
-        # Device session that owns the device code.
-        mobile_client = await hass_client()
-        mobile_redirect_uri = create_redirect_uri(
-            MOBILE_CLIENT_ID, get_test_origin(mobile_client)
-        )
-        _, mobile_html, status = await get_welcome_for_client(
-            mobile_client, mobile_redirect_uri
-        )
-        assert status == 200
-
-        mobile_device_code = get_device_code(mobile_html)
-
-        # Separate browser starts but does not complete callback flow.
-        desktop_client = await hass_client()
-        desktop_redirect_uri = create_redirect_uri(
-            WEB_CLIENT_ID, get_test_origin(desktop_client)
-        )
-        _, _, desktop_status = await get_welcome_for_client(
-            desktop_client, desktop_redirect_uri
-        )
-        assert desktop_status in [200, 302]
-
-        # Negative branch: try to finalize before desktop state has user info.
-        resp = await desktop_client.post(
-            "/auth/oidc/finish",
-            data={"device_code": mobile_device_code},
-            allow_redirects=False,
-        )
-        assert resp.status == 400
-        text = await resp.text()
-        assert "Failed to link state to device code" in text
-
-
-@pytest.mark.asyncio
-async def test_finish_rejects_device_code_that_is_already_linked(
-    hass: HomeAssistant, hass_client
-):
-    """A second browser can't link its user to a device that already received one."""
-    await setup(hass)
-
-    with mock_oidc_responses():
-        mobile_client = await hass_client()
-        mobile_redirect_uri = create_redirect_uri(
-            MOBILE_CLIENT_ID, get_test_origin(mobile_client)
-        )
-        _, mobile_html, _ = await get_welcome_for_client(
-            mobile_client, mobile_redirect_uri
-        )
-        device_code = get_device_code(mobile_html)
-
-        statuses = []
-        for _ in range(2):
-            browser = await hass_client()
-            await login_with_oidc(hass, browser)
-
-            resp = await browser.post(
-                "/auth/oidc/finish",
-                data={"device_code": device_code},
-                allow_redirects=False,
-            )
-            statuses.append(resp.status)
-
-    assert statuses == [200, 400]
-
-
-async def test_mistyped_device_code_keeps_the_login(hass: HomeAssistant, hass_client):
-    """After a wrong device code, "Try again" leads back to the code entry,
-    and the same login can still link the right one."""
-    await setup(hass)
-
-    with mock_oidc_responses():
-        mobile_client = await hass_client()
-        mobile_redirect_uri = create_redirect_uri(
-            MOBILE_CLIENT_ID, get_test_origin(mobile_client)
-        )
-        _, mobile_html, _ = await get_welcome_for_client(
-            mobile_client, mobile_redirect_uri
-        )
-        device_code = get_device_code(mobile_html)
-
-        browser = await hass_client()
-        await login_with_oidc(hass, browser)
-
-        wrong = await browser.post(
-            "/auth/oidc/finish", data={"device_code": "000000"}, allow_redirects=False
-        )
-        assert wrong.status == 400
-        assert not clears_state_cookie(wrong)
-
-        retry_url = get_try_again_url(await wrong.text())
-        code_entry = await browser.get(retry_url, allow_redirects=False)
-        assert code_entry.status == 200
-        assert 'id="device-code-input"' in await code_entry.text()
-
-        right = await browser.post(
-            "/auth/oidc/finish",
-            data={"device_code": device_code},
-            allow_redirects=False,
-        )
-        assert right.status == 200
-
-
-async def test_device_code_attempts_stay_limited_with_kept_cookie(
-    hass: HomeAssistant, hass_client
-):
-    """After the last wrong code, "Try again" starts a new login, and the right
-    code is refused even when the cookie is sent again."""
-    await setup(hass)
-
-    with mock_oidc_responses():
-        mobile_client = await hass_client()
-        mobile_redirect_uri = create_redirect_uri(
-            MOBILE_CLIENT_ID, get_test_origin(mobile_client)
-        )
-        _, mobile_html, _ = await get_welcome_for_client(
-            mobile_client, mobile_redirect_uri
-        )
-        device_code = get_device_code(mobile_html)
-        wrong_code = "000000" if device_code != "000000" else "111111"
-
-        browser = await hass_client()
-        redirect_uri = create_redirect_uri(WEB_CLIENT_ID, get_test_origin(browser))
-        state, _, _ = await get_welcome_for_client(browser, redirect_uri)
-        code = await get_code_from_provider(hass, await get_redirect_auth_url(browser))
-        await complete_callback_and_finish(browser, code, state)
-
-        for _ in range(MAX_DEVICE_CODE_ATTEMPTS - 1):
-            await browser.post("/auth/oidc/finish", data={"device_code": wrong_code})
-
-        last = await browser.post("/auth/oidc/finish", data={"device_code": wrong_code})
-        assert "Too many wrong device codes" in await last.text()
-        assert clears_state_cookie(last)
-        assert get_try_again_url(await last.text()) == "/auth/oidc/redirect"
-
-        # Someone who ignores the cleared cookie still can't link
-        browser.session.cookie_jar.update_cookies({STATE_COOKIE_NAME: state})
-        right = await browser.post(
-            "/auth/oidc/finish",
-            data={"device_code": device_code},
-            allow_redirects=False,
-        )
-        assert right.status == 400
 
 
 async def test_try_again_after_identity_provider_error_keeps_redirect_uri(
@@ -803,15 +577,6 @@ async def test_failed_new_login_forgets_the_previous_user(
     await setup(hass)
 
     with mock_oidc_responses() as server:
-        mobile_client = await hass_client()
-        mobile_redirect_uri = create_redirect_uri(
-            MOBILE_CLIENT_ID, get_test_origin(mobile_client)
-        )
-        _, mobile_html, _ = await get_welcome_for_client(
-            mobile_client, mobile_redirect_uri
-        )
-        device_code = get_device_code(mobile_html)
-
         browser = await hass_client()
         redirect_uri = create_redirect_uri(WEB_CLIENT_ID, get_test_origin(browser))
         state, _, _ = await get_welcome_for_client(browser, redirect_uri)
@@ -827,12 +592,7 @@ async def test_failed_new_login_forgets_the_previous_user(
         )
         assert failed.status == 500
 
-        link = await browser.post(
-            "/auth/oidc/finish",
-            data={"device_code": device_code},
-            allow_redirects=False,
-        )
-        assert link.status == 400
+        assert not get_state_store(hass).is_state_ready(state, "127.0.0.1")
 
 
 @pytest.mark.asyncio
@@ -1063,23 +823,6 @@ async def test_redirect_shows_error_on_discovery_http_error(
         assert resp.status == 500
         assert "Integration is misconfigured" in await resp.text()
         assert logged in caplog.text
-
-
-async def test_finish_rejects_a_file_as_device_code(hass: HomeAssistant, hass_client):
-    """An uploaded file instead of a device code is refused, and the login stays."""
-    await setup(hass)
-
-    with mock_oidc_responses():
-        browser = await hass_client()
-        await login_with_oidc(hass, browser)
-
-        form = aiohttp.FormData()
-        form.add_field("device_code", b"123456", filename="code.txt")
-        resp = await browser.post("/auth/oidc/finish", data=form)
-
-        assert resp.status == 400
-        assert "Failed to link state to device code" in await resp.text()
-        assert not clears_state_cookie(resp)
 
 
 async def test_redirect_shows_error_when_discovery_times_out(

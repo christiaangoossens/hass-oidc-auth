@@ -33,24 +33,50 @@ class OIDCFlow(TypedDict):
     nonce: str
 
 
+class DeviceLabel(TypedDict):
+    """What an app tells about itself in its user agent, each part if readable"""
+
+    # Device model, like "Pixel 8" (Android only)
+    model: str | None
+
+    # Platform, like "Android" or "iOS"
+    platform: str | None
+
+    # Operating system with version, like "Android 15"
+    system: str | None
+
+    # Version of the Home Assistant app
+    app_version: str | None
+
+
 class OIDCState(TypedDict):
     """OIDC State representation"""
 
     # ID of this state
     id: str
 
+    # The redirect_uri associated with this state,
+    # to be able to redirect the user back after authentication.
+    # None for a browser that signs in a device instead.
+    redirect_uri: str | None
+
+    # Browser that entered a device code: the device state it signs in
+    device_state_id: str | None
+
     # User friendly device code
     device_code: str | None
 
-    # Readable label of the app that shows the device code, sent by the app itself
-    device_label: str | None
+    # What the app that shows the device code tells about itself
+    device_label: DeviceLabel | None
 
-    # Number of failed attempts to link a device code to this state
-    device_code_attempts: int
+    # Device: the browser state whose user it got, while that user waits for confirmation
+    linked_by: str | None
 
-    # The redirect_uri associated with this state,
-    # to be able to redirect the user back after authentication
-    redirect_uri: str
+    # Device: the user is held until it is confirmed on the browser
+    awaiting_confirmation: bool
+
+    # Device: one time token of the confirmation page that was shown last
+    confirm_token: str | None
 
     # User details, if available
     user_details: UserDetails | None
@@ -58,11 +84,30 @@ class OIDCState(TypedDict):
     # Pending authorization request, set once the user is sent to the identity provider
     flow: OIDCFlow | None
 
+    # Creation time of this state, in ISO format
+    created_at: str
+
     # Expiration time of this state, in ISO format
     expiration: str
 
     # IP address
     ip_address: str | None
+
+
+class DeviceConfirmation(TypedDict):
+    """What the user confirms before a device may finish its login"""
+
+    # What the app tells about itself
+    device_label: DeviceLabel | None
+
+    # IP address of the device
+    device_ip: str | None
+
+    # The user who logged in on the browser
+    user_details: UserDetails
+
+    # One time token for the confirm form
+    token: str
 
 
 class OIDCWelcomeOptions(TypedDict):

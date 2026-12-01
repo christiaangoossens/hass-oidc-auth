@@ -9,8 +9,8 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 
 from ..provider import OpenIDAuthProvider
-from ..stores.state_store import StateStore
-from ..tools.device_label import device_label
+from ..stores.state_store import MAX_DEVICE_LIFETIME, STATE_TTL, StateStore
+from ..tools.device_label import parse_device_label
 from ..tools.helpers import (
     concat_url_query,
     error_response,
@@ -19,6 +19,7 @@ from ..tools.helpers import (
     template_response,
 )
 from ..tools.types import OIDCWelcomeOptions
+from .device import PATH as DEVICE_PATH
 
 PATH = "/auth/oidc/welcome"
 
@@ -140,8 +141,12 @@ class OIDCWelcomeView(HomeAssistantView):
 
         # Create OIDC state with the redirect_uri so we can use it later in the flow
         state_id = self.state_store.create_state(redirect_uri, req.remote)
+
+        # A device state gets more time while it is being signed in, the cookie must last
         cookie_header = state_cookie_header(
-            state_id, secure=self.force_https or req.url.scheme == "https"
+            state_id,
+            secure=self.force_https or req.url.scheme == "https",
+            lifetime=MAX_DEVICE_LIFETIME if is_mobile else STATE_TTL,
         )
 
         # On desktop, go straight to OIDC if the login page has nothing else to offer
@@ -157,7 +162,7 @@ class OIDCWelcomeView(HomeAssistantView):
         code = None
         if is_mobile:
             # Create a code to login
-            label = device_label(req.headers.get("User-Agent"))
+            label = parse_device_label(req.headers.get("User-Agent"))
             code = self.state_store.create_device_code(state_id, label)
             if not code:
                 return await error_response("device_code_failed", status=500)
@@ -173,6 +178,7 @@ class OIDCWelcomeView(HomeAssistantView):
                 "name": self.oidc_provider.name,
                 "other_link": other_link,
                 "code": code,
+                "device_url": get_url(DEVICE_PATH, self.force_https),
             },
         )
         response.headers.update(cookie_header)

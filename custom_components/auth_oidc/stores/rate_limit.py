@@ -2,6 +2,7 @@
 
 from collections import deque
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from .state_store import client_network
 
@@ -12,6 +13,11 @@ NETWORK_WINDOW = timedelta(minutes=5)
 GLOBAL_LIMIT = 30
 GLOBAL_WINDOW = timedelta(minutes=1)
 
+# Networks with recent wrong codes that are remembered, so a flood can't fill memory
+MAX_NETWORKS = 1000
+
+Limit = Literal["network", "global"]
+
 
 class WrongCodeRateLimit:
     """Counts wrong device codes in sliding windows, kept in memory."""
@@ -21,33 +27,50 @@ class WrongCodeRateLimit:
         self._all: deque[datetime] = deque()
         self._networks: dict[str, deque[datetime]] = {}
 
-    def is_limited(self, ip: str | None) -> bool:
-        """Return whether a code from this IP may not be checked right now."""
+    def limit_for(self, ip: str | None) -> Limit | None:
+        """Return the limit that applies to a code from this IP right now, if any.
+
+        "network": this network sent too many wrong codes, its codes are not checked.
+        "global": all networks together did, only apps on this network can be reached.
+        """
         self._forget_old()
 
-        network = self._networks.get(_key(ip), ())
-        return len(self._all) >= GLOBAL_LIMIT or len(network) >= NETWORK_LIMIT
+        network = self._networks.get(_key(ip))
+        if network is not None and len(network) >= NETWORK_LIMIT:
+            return "network"
 
-    def record_wrong_code(self, ip: str | None) -> bool:
+        if network is None and len(self._networks) >= MAX_NETWORKS:
+            return "network"
+
+        if len(self._all) >= GLOBAL_LIMIT:
+            return "global"
+
+        return None
+
+    def record_wrong_code(self, ip: str | None) -> Limit | None:
         """Count a wrong code from this IP.
 
-        Returns True exactly when this code used up the network's last attempt,
-        so the caller can report it once instead of on every typo.
+        Returns the limit that this code reached, so the caller can report it once
+        instead of on every typo.
         """
         self._forget_old()
 
         now = datetime.now(UTC)
         network = self._networks.setdefault(_key(ip), deque())
         network.append(now)
-        self._all.append(now)
 
-        return len(network) == NETWORK_LIMIT
+        # Codes beyond the global limit don't count, it is reached either way
+        counted = len(self._all) < GLOBAL_LIMIT
+        if counted:
+            self._all.append(now)
+
+        if len(network) == NETWORK_LIMIT:
+            return "network"
+
+        return "global" if counted and len(self._all) == GLOBAL_LIMIT else None
 
     def _forget_old(self) -> None:
-        """Drop attempts that left their window, and networks without attempts.
-
-        Only checked codes are recorded and the global limit caps those, so this
-        stays small even when many networks send codes."""
+        """Drop attempts that left their window, and networks without attempts."""
         now = datetime.now(UTC)
         _drop_before(self._all, now - GLOBAL_WINDOW)
 

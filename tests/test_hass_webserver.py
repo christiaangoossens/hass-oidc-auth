@@ -446,7 +446,12 @@ async def test_welcome_stores_the_app_label_with_the_device_code(
 
     [state] = get_state_store(hass).get_data().values()
     assert state["device_code"] is not None
-    assert state["device_label"] == "Pixel 8 (Android 15, HA app 2026.11.1)"
+    assert state["device_label"] == {
+        "model": "Pixel 8",
+        "platform": "Android",
+        "system": "Android 15",
+        "app_version": "2026.11.1",
+    }
 
 
 @pytest.mark.asyncio
@@ -616,8 +621,7 @@ async def test_login_pages_reject_a_state_from_another_ip(
     assert resp.headers["Location"].endswith(WELCOME_PATH)
 
     for resp in (
-        await client.get("/auth/oidc/finish"),
-        await client.post("/auth/oidc/finish", data={"device_code": "123456"}),
+        await client.post("/auth/oidc/finish"),
         await client.get(f"/auth/oidc/callback?code=code&state={state}"),
     ):
         assert resp.status == 400
@@ -970,29 +974,14 @@ async def test_callback_rejects_invalid_role(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("method", "data"),
-    [
-        ("get", None),
-        ("post", {}),
-        ("post", {"device_code": "456888"}),
-    ],
-)
 async def test_finish_requires_state_cookie(
-    hass: HomeAssistant,
-    hass_client: ClientSessionGenerator,
-    method: str,
-    data: dict | None,
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
 ):
-    """Finish endpoint should require the OIDC state cookie for both GET and POST."""
+    """Finishing a login requires the OIDC state cookie."""
     await setup(hass)
 
     client = await hass_client()
-    request = getattr(client, method)
-    if data is None:
-        resp = await request("/auth/oidc/finish", allow_redirects=False)
-    else:
-        resp = await request("/auth/oidc/finish", data=data, allow_redirects=False)
+    resp = await client.post("/auth/oidc/finish", allow_redirects=False)
 
     assert resp.status == 400
     assert "Missing state cookie" in await resp.text()
