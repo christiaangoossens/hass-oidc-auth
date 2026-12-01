@@ -17,12 +17,13 @@
     "device_new_code": "Get a new code",
     "login_with": "Login with {name}",
     "or_login_with": "Or log in with",
-    "default_login": "Default login (username & password)"
+    "default_login": "Default login (username & password)",
+    "enter_app_code": "Use mobile app code"
   },
   "device": {
-    "title": "Sign in to the app - Home Assistant",
-    "heading": "Sign in to the Home Assistant app",
-    "instructions": "Enter the 6-digit code shown in the app.",
+    "title": "Sign in to the mobile app - Home Assistant",
+    "heading": "Sign in to the mobile app",
+    "instructions": "Enter the 6-digit code shown in the mobile app.",
     "continue_button": "Continue",
     "wrong_code": "This code is not valid or has expired. Check the code in the app and try again.",
     "too_many_codes": "Too many wrong codes. Wait a few minutes and try again.",
@@ -35,8 +36,8 @@
   },
   "device_confirm": {
     "title": "Confirm sign-in - Home Assistant",
-    "heading": "Sign in the Home Assistant app on {device}?",
-    "heading_unidentified": "Sign in the Home Assistant app?",
+    "heading": "Allow the app on {device} to sign in?",
+    "heading_unidentified": "Allow the app to sign in?",
     "lead": "Only confirm if these details match the app on your own phone or tablet.",
     "code": "Code",
     "device": "Device",

@@ -130,7 +130,7 @@ async def test_app_is_signed_in_after_confirmation(
     await enter_code_and_log_in(hass, browser, code)
     await listen_for_sse_events(stream, "linked")
     html, token = await open_confirmation(browser)
-    assert "Sign in the Home Assistant app on Pixel 8?" in html
+    assert "Allow the app on Pixel 8 to sign in?" in html
     assert re.search(rf'id="device-confirm-code"[^>]*>{code}<', html)
     assert APP_LABEL in html
     assert "Test Name (testuser)" in html
@@ -348,6 +348,23 @@ async def test_app_shows_where_to_enter_its_code(hass_client_no_auth):
     assert re.search(r'id="device-code"[^>]*>\s*\d{6}\s*<', html)
 
 
+async def test_login_page_links_to_the_code_page(hass_client_no_auth):
+    """On a computer, the login page offers a way to enter a code from the app."""
+    browser = await hass_client_no_auth()
+    origin = get_test_origin(browser)
+    redirect_uri = create_redirect_uri(f"{origin}/", origin)
+
+    resp = await browser.get(
+        f"/auth/oidc/welcome?redirect_uri={encode_redirect_uri(redirect_uri)}"
+    )
+
+    assert resp.status == 200
+    assert re.search(
+        rf'id="device-page-link" href="{re.escape(origin + DEVICE_PATH)}"',
+        await resp.text(),
+    )
+
+
 @pytest.mark.parametrize(
     ("user_agent", "label"),
     [(APP_USER_AGENT, APP_LABEL), ("Mozilla/5.0", "Unidentified device")],
@@ -479,6 +496,17 @@ async def test_forms_from_other_websites_are_refused(
 
     assert (await answer(browser, token, headers=other_site)).status == 403
     assert await start_first_login(phone) == "form:init"
+
+
+async def test_forms_tell_the_browser_to_send_their_origin(hass_client_no_auth):
+    """Home Assistant's no-referrer policy makes browsers send "Origin: null" with forms,
+    which would be refused. The pages allow the origin on this address only."""
+    browser = await hass_client_no_auth()
+
+    resp = await browser.get(DEVICE_PATH)
+
+    assert resp.headers["Referrer-Policy"] == "no-referrer"
+    assert '<meta name="referrer" content="same-origin">' in await resp.text()
 
 
 async def test_wrong_codes_are_rate_limited(hass_client_no_auth, caplog):

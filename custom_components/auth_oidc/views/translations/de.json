@@ -17,12 +17,13 @@
     "device_new_code": "Neuen Code anfordern",
     "login_with": "Mit {name} anmelden",
     "or_login_with": "Oder anmelden mit",
-    "default_login": "Standard-Anmeldung (Benutzername & Passwort)"
+    "default_login": "Standard-Anmeldung (Benutzername & Passwort)",
+    "enter_app_code": "Code der Mobile App verwenden"
   },
   "device": {
-    "title": "In der App anmelden - Home Assistant",
-    "heading": "In der Home-Assistant-App anmelden",
-    "instructions": "Gib den 6-stelligen Code ein, der in der App angezeigt wird.",
+    "title": "In der Mobile App anmelden - Home Assistant",
+    "heading": "In der Mobile App anmelden",
+    "instructions": "Gib den 6-stelligen Code ein, der in der Mobile App angezeigt wird.",
     "continue_button": "Weiter",
     "wrong_code": "Dieser Code ist ungültig oder abgelaufen. Prüfe den Code in der App und versuche es erneut.",
     "too_many_codes": "Zu viele falsche Codes. Warte ein paar Minuten und versuche es erneut.",
@@ -35,8 +36,8 @@
   },
   "device_confirm": {
     "title": "Anmeldung bestätigen - Home Assistant",
-    "heading": "Die Home-Assistant-App auf {device} anmelden?",
-    "heading_unidentified": "Die Home-Assistant-App anmelden?",
+    "heading": "Der App auf {device} die Anmeldung erlauben?",
+    "heading_unidentified": "Der App die Anmeldung erlauben?",
     "lead": "Bestätige nur, wenn diese Angaben mit der App auf deinem eigenen Handy oder Tablet übereinstimmen.",
     "code": "Code",
     "device": "Gerät",

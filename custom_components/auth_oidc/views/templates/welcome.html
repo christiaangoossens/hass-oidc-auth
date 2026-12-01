@@ -3,6 +3,14 @@
 {% block head %}
 {{ super() }}
 {% endblock %}
+{# Not in the app: leaving this page there would stop it from signing in #}
+{% block footer_start %}
+    {% if not code %}
+        <a id="device-page-link" href="{{ device_url }}" class="text-sm text-muted hover:text-foreground">
+            {{ t('welcome.enter_app_code') }}
+        </a>
+    {% endif %}
+{% endblock %}
 {% block content %}
 {% import "_alert.html" as ui %}
 {% import "_device_details.html" as details with context %}

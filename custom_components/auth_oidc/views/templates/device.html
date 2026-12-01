@@ -6,7 +6,7 @@
 {% block content %}
 {% import "_alert.html" as ui %}
 <div>
-    <h1 class="mb-4 text-center text-3xl font-normal">{{ t('device.heading') }}</h1>
+    <h1 class="mb-4 text-center text-2xl font-normal">{{ t('device.heading') }}</h1>
     {% if error %}
         <div id="device-code-error" class="mb-4">
             {% call ui.alert('error') %}{{ t('device.' ~ error) }}{% endcall %}

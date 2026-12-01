@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ t('device_confirm.title') }}{% endblock %}
+{# More room for the details, as this page is mostly opened on a computer #}
+{% block width %}max-w-md{% endblock %}
 {% block head %}
 {{ super() }}
 {% endblock %}

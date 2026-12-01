@@ -544,6 +544,9 @@ async def test_device_waits_on_the_welcome_page(hass: HomeAssistant, hass_client
             assert f'id="{element_id}"' in mobile_html
         assert "/static/auth_oidc/device.js?v=" in mobile_html
 
+        # Leaving the page in the app would stop it from signing in
+        assert 'id="device-page-link"' not in mobile_html
+
 
 async def test_try_again_after_identity_provider_error_keeps_redirect_uri(
     hass: HomeAssistant, hass_client
