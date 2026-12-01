@@ -51,7 +51,13 @@ SAML could be made to work, but as many providers support both, and OIDC is the 
 No, in a well maintained and implemented client there is no difference in security profile between the standards. It is therefore not necessary to use SAML to 'improve safety'.
 
 ## Why does this integration only allow for sign-in on mobile with a device code?
-Several attempts have been made at implementing a direct mobile sign-in, but due to many issues (which can be found in https://github.com/orgs/home-assistant/discussions/48 and https://github.com/christiaangoossens/hass-oidc-auth/discussions/95), an approach was chosen that works for all setups and all authentication methods. The mobile apps now show a code, which can be entered into either the Chrome (Android)/Safari (iOS) apps on the mobile device or on another computer, after which the app automatically links and continues with the setup.
+Several attempts have been made at implementing a direct mobile sign-in, but due to many issues (which can be found in https://github.com/orgs/home-assistant/discussions/48 and https://github.com/christiaangoossens/hass-oidc-auth/discussions/95), an approach was chosen that works for all setups and all authentication methods. The mobile apps now show a 6-digit code and an address ending in `/auth/oidc/device`:
+
+1. Open that address in a browser on another device, such as your computer, and enter the code.
+2. Log in with your identity provider.
+3. Check that the code, device and IP address match what the app shows, and press **Confirm**.
+
+The app then signs in by itself. Keep the app open until it does. You can also use the browser on the same phone, as long as the app stays open in the background. If the address doesn't open, use a device on the same network as the phone.
 
 ### Changes required in the HA mobile apps
 
@@ -60,7 +66,7 @@ To be able to support all features required, the mobile apps will need to:
 - Use [Android Custom Tabs](https://developer.android.com/develop/ui/views/layout/webapps/overview-of-android-custom-tabs) on Android to show the login pages (at least for external URLs such as IdPs)
 - Use [ASWebAuthenticationSession](https://developer.apple.com/documentation/AuthenticationServices/ASWebAuthenticationSession) on iOS to show the login pages instead of WKWebView
   - ASWebAuthenticationSession [has replaced SFSafariViewController](https://developer.apple.com/documentation/safariservices/sfsafariviewcontroller) for authentication purposes on iOS
-- Provide a method to return back to the normal webview/login pages (OIDC finish) from that IdP through a deep link
+- Provide a method to return back to the app from that IdP through a deep link
 
 Only when those changes are made, will PR's to implement this be accepted.
 
@@ -70,6 +76,13 @@ See the "Proposal" section of https://github.com/orgs/home-assistant/discussions
 This integration is intended to be public-facing (as most OIDC apps). If you are authenticating users at the reverse proxy level (such as if you are migrating from https://github.com/BeryJu/hass-auth-header), **you should remove this authentication layer after installing this integration.**.
 
 In general, make sure to set your Home Assistant configuration correctly for your reverse proxy as well (see https://www.home-assistant.io/integrations/http/#reverse-proxies). It is important that the original visitor IP is passed through to Home Assistant for optimal security.
+
+## Help! The login fails when my identity provider sends me back
+Your reverse proxy is probably misconfigured: it changes the address Home Assistant sees, for example `http` instead of `https`, or another host name or port. The integration builds its links from that address, so they will likely not work for your browser.
+
+When this happens, Home Assistant shows a repair in **Settings -> Repairs** with both addresses. To fix it, let your reverse proxy pass the original `Host`, `X-Forwarded-Port` and `X-Forwarded-Proto` headers, and add the proxy to `trusted_proxies` in the [`http` configuration](https://www.home-assistant.io/integrations/http/#reverse-proxies).
+
+If the proxy doesn't pass the visitor's IP address (`X-Forwarded-For`), every device looks like it is on the proxy's network. The app sign-in then never warns about a device on another network, and wrong codes from everyone count towards one limit.
 
 ## Help! I have no styling/CSS!
 Did you install the integration using HACS, or directly using the `hass-oidc-auth.zip` from the release? If so, this might be a bug. Please submit an issue so we can debug this.
