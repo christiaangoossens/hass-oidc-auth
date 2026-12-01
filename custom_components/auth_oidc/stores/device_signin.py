@@ -86,16 +86,15 @@ class DeviceSignIn(ABC):
     ) -> bool:
         """Give the device the user who logged in on this browser, until confirmed here.
 
-        Only the first browser that logs in for a device gets it. Both get time for
-        the user to read and confirm."""
+        Only the first browser that logs in for a device gets it. That browser may log
+        in again, for example after going back, and replaces its user. Both get time
+        for the user to read and confirm."""
         device = self._data.get(device_id)
         browser = self._data.get(state_id)
-        if (
-            device is None
-            or browser is None
-            or self._is_expired(device)
-            or device["user_details"] is not None
-        ):
+        if device is None or browser is None or self._is_expired(device):
+            return False
+
+        if device["user_details"] is not None and device["linked_by"] != state_id:
             return False
 
         device["user_details"] = user_details

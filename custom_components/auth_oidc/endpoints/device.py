@@ -68,8 +68,9 @@ class OIDCDeviceView(HomeAssistantView):
         state_id = None
         if isinstance(code, str) and len(code) <= MAX_CODE_INPUT:
             # During a flood from many networks, only an app on this network is found
+            # Spaces around a pasted code are not a wrong code
             state_id = self.state_store.link_device_code(
-                code, ip, same_network_only=limit == "global"
+                code.strip(), ip, same_network_only=limit == "global"
             )
 
         if state_id is None:

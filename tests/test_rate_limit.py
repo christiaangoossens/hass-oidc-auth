@@ -99,14 +99,20 @@ def test_global_limit_covers_all_networks(freezer: FrozenDateTimeFactory):
     assert rate_limit.limit_for(IP) is None
 
 
-def test_too_many_networks_are_limited(freezer: FrozenDateTimeFactory):
-    """Only so many networks are remembered, new ones wait until old ones are forgotten."""
+def test_networks_beyond_memory_only_reach_their_own_network(
+    freezer: FrozenDateTimeFactory,
+):
+    """Only so many networks are remembered. Others can still reach an app on their
+    own network, and their wrong codes count in the total."""
     rate_limit = WrongCodeRateLimit()
 
     record_from_networks(rate_limit, MAX_NETWORKS)
+    freezer.tick(GLOBAL_WINDOW + timedelta(seconds=1))
 
-    assert rate_limit.limit_for(IP) == "network"
-    assert rate_limit.limit_for("203.0.0.1") == "global"
+    assert rate_limit.limit_for(IP) == "global"
+    assert rate_limit.record_wrong_code(IP) is None
+    assert rate_limit.limit_for(IP) == "global"
+    assert len(rate_limit._all) == 1  # pylint: disable=protected-access
 
-    freezer.tick(NETWORK_WINDOW + timedelta(seconds=1))
+    freezer.tick(NETWORK_WINDOW)
     assert rate_limit.limit_for(IP) is None

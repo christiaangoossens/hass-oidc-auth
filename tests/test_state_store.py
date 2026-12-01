@@ -250,6 +250,23 @@ async def test_state_store_desktop_logins_are_not_extended(
     assert expiration(state_store, state_id) == start + STATE_TTL
 
 
+async def test_state_store_browser_that_logs_in_again_replaces_its_user(
+    state_store: StateStore,
+):
+    """The browser that holds the device may log in again, another browser may not."""
+    device_state, code = create_device_state(state_store)
+    other_browser = state_store.link_device_code(code, BROWSER_IP)
+    assert other_browser is not None
+    browser_state = log_in_for_device(state_store, device_state, code, make_user("a"))
+
+    second = make_user("b")
+    assert state_store.hold_for_confirmation(device_state, browser_state, second)
+    assert not state_store.hold_for_confirmation(
+        device_state, other_browser, make_user("c")
+    )
+    assert state_store.get_data()[device_state]["user_details"] == second
+
+
 async def test_state_store_device_holding_a_user_keeps_it(state_store: StateStore):
     """A user that waits for confirmation isn't replaced by another login."""
     user = make_user("held")

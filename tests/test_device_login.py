@@ -409,6 +409,30 @@ async def test_during_a_flood_only_the_own_network_gets_through(
         assert (await enter_code(browser, code)).status == 302
 
 
+async def test_logging_in_again_on_the_same_browser_still_confirms(
+    hass: HomeAssistant, hass_client_no_auth
+):
+    """Going back and logging in again doesn't leave the app stuck."""
+    phone, browser = await hass_client_no_auth(), await hass_client_no_auth()
+    _, code = await show_code(phone)
+    await enter_code_and_log_in(hass, browser, code)
+
+    again = await log_in(hass, browser)
+    assert again.headers["Location"].endswith(CONFIRM_PATH)
+
+    _, token = await open_confirmation(browser)
+    assert (await answer(browser, token)).status == 200
+    assert await start_first_login(phone) == "create_entry"
+
+
+async def test_code_with_spaces_around_it_is_accepted(hass_client_no_auth):
+    """A pasted code with spaces or a newline around it is the right code."""
+    phone, browser = await hass_client_no_auth(), await hass_client_no_auth()
+    _, code = await show_code(phone)
+
+    assert (await enter_code(browser, f" {code}\n")).status == 302
+
+
 async def test_cancel_leaves_the_app_waiting(hass: HomeAssistant, hass_client_no_auth):
     """After Cancel, the app isn't signed in and its code can be entered again."""
     phone, browser = await hass_client_no_auth(), await hass_client_no_auth()

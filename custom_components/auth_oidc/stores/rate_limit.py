@@ -31,7 +31,8 @@ class WrongCodeRateLimit:
         """Return the limit that applies to a code from this IP right now, if any.
 
         "network": this network sent too many wrong codes, its codes are not checked.
-        "global": all networks together did, only apps on this network can be reached.
+        "global": all networks together did, or too many networks are remembered to
+        count this one. Only apps on this network can be reached.
         """
         self._forget_old()
 
@@ -40,7 +41,7 @@ class WrongCodeRateLimit:
             return "network"
 
         if network is None and len(self._networks) >= MAX_NETWORKS:
-            return "network"
+            return "global"
 
         if len(self._all) >= GLOBAL_LIMIT:
             return "global"
@@ -56,15 +57,21 @@ class WrongCodeRateLimit:
         self._forget_old()
 
         now = datetime.now(UTC)
-        network = self._networks.setdefault(_key(ip), deque())
-        network.append(now)
+        key = _key(ip)
+        if key not in self._networks and len(self._networks) < MAX_NETWORKS:
+            self._networks[key] = deque()
+
+        # A network that doesn't fit is only counted in the total
+        network = self._networks.get(key)
+        if network is not None:
+            network.append(now)
 
         # Codes beyond the global limit don't count, it is reached either way
         counted = len(self._all) < GLOBAL_LIMIT
         if counted:
             self._all.append(now)
 
-        if len(network) == NETWORK_LIMIT:
+        if network is not None and len(network) == NETWORK_LIMIT:
             return "network"
 
         return "global" if counted and len(self._all) == GLOBAL_LIMIT else None

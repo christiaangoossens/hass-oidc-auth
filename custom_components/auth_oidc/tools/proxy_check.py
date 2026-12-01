@@ -48,7 +48,7 @@ def report_origin_mismatch(
     if not (
         _PLAIN_ORIGIN.fullmatch(seen_origin) and _PLAIN_ORIGIN.fullmatch(browser_origin)
     ):
-        _LOGGER.warning("Rejected a login that was started from another address")
+        _LOGGER.debug("Ignored an origin mismatch with an unusual address")
         return
 
     if ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_ID) is None:
