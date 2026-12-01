@@ -128,6 +128,7 @@ class StateStore:
             "id": state_id,
             "redirect_uri": redirect_uri,
             "device_code": None,
+            "device_label": None,
             "device_code_attempts": 0,
             "user_details": None,
             "flow": None,
@@ -137,12 +138,15 @@ class StateStore:
 
         return state_id
 
-    def create_device_code(self, state_id: str) -> str | None:
-        """Generates a one time code for the state to link device clients."""
+    def create_device_code(self, state_id: str, device_label: str) -> str | None:
+        """Generates a one time code for the state to link device clients.
+
+        The device label is shown to the user who enters the code."""
         state = self._data.get(state_id)
         if state is None:
             return None
 
+        state["device_label"] = device_label
         state["device_code"] = self._generate_unique_code()
         return state["device_code"]
 

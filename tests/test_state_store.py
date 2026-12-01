@@ -53,7 +53,7 @@ def make_user(sub: str) -> UserDetails:
 def create_device_state(state_store: StateStore) -> tuple[str, str]:
     """Create a state with a device code, as a mobile device would."""
     state_id = state_store.create_state("https://example.com/device", TEST_IP)
-    code = state_store.create_device_code(state_id)
+    code = state_store.create_device_code(state_id, "Pixel 8 (Android 15)")
     assert code is not None
 
     return state_id, code
@@ -407,7 +407,7 @@ async def test_state_store_flow_is_evicted_with_its_state(state_store: StateStor
 
 async def test_state_store_missing_keys(state_store: StateStore):
     """Test that missing keys raise correct responses."""
-    assert state_store.create_device_code("nonexistent") is None
+    assert state_store.create_device_code("nonexistent", "Android device") is None
     assert (
         state_store.set_userinfo_for_state("nonexistent", make_user("user5")) is False
     )

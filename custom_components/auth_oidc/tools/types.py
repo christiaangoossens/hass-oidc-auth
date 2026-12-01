@@ -42,6 +42,9 @@ class OIDCState(TypedDict):
     # User friendly device code
     device_code: str | None
 
+    # Readable label of the app that shows the device code, sent by the app itself
+    device_label: str | None
+
     # Number of failed attempts to link a device code to this state
     device_code_attempts: int
 

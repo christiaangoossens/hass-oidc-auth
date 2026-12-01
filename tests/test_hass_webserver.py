@@ -427,6 +427,29 @@ async def test_welcome_sets_secure_state_cookie_flags(
 
 
 @pytest.mark.asyncio
+async def test_welcome_stores_the_app_label_with_the_device_code(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+):
+    """The mobile welcome page keeps a readable label of the app, not its user agent."""
+    await setup(hass)
+
+    client = await hass_client()
+    redirect_uri = create_redirect_uri(MOBILE_CLIENT_ID, get_test_origin(client))
+    user_agent = "Mozilla/5.0 Home Assistant/2026.11.1 (Android 15; Pixel 8)"
+
+    resp = await client.get(
+        f"/auth/oidc/welcome?redirect_uri={encode_redirect_uri(redirect_uri)}",
+        headers={"User-Agent": user_agent},
+        allow_redirects=False,
+    )
+    assert resp.status == 200
+
+    [state] = get_state_store(hass).get_data().values()
+    assert state["device_code"] is not None
+    assert state["device_label"] == "Pixel 8 (Android 15, HA app 2026.11.1)"
+
+
+@pytest.mark.asyncio
 async def test_welcome_mobile_device_code_generation_failure(
     hass: HomeAssistant, hass_client: ClientSessionGenerator
 ):

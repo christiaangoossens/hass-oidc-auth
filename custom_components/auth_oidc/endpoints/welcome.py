@@ -10,6 +10,7 @@ from homeassistant.components.http import HomeAssistantView
 
 from ..provider import OpenIDAuthProvider
 from ..stores.state_store import StateStore
+from ..tools.device_label import device_label
 from ..tools.helpers import (
     concat_url_query,
     error_response,
@@ -156,7 +157,8 @@ class OIDCWelcomeView(HomeAssistantView):
         code = None
         if is_mobile:
             # Create a code to login
-            code = self.state_store.create_device_code(state_id)
+            label = device_label(req.headers.get("User-Agent"))
+            code = self.state_store.create_device_code(state_id, label)
             if not code:
                 return await error_response("device_code_failed", status=500)
 
