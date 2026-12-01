@@ -37,7 +37,9 @@ from .config import (
 )
 from .endpoints import (
     OIDCCallbackView,
+    OIDCDeviceConfirmView,
     OIDCDeviceSSE,
+    OIDCDeviceView,
     OIDCFinishView,
     OIDCRedirectView,
     OIDCWelcomeView,
@@ -45,6 +47,7 @@ from .endpoints import (
 from .endpoints.auth_providers import take_over_auth_providers
 from .endpoints.authorize import take_over_authorize_page
 from .provider import OpenIDAuthProvider, has_login_hook
+from .stores.rate_limit import WrongCodeRateLimit
 from .stores.state_store import StateStore
 from .tools.oidc_client import OIDCClient
 from .tools.types import OIDCWelcomeOptions
@@ -215,6 +218,12 @@ async def _setup_oidc_provider(hass: HomeAssistant, my_config: dict):
         OIDCCallbackView(oidc_client, provider, state_store, force_https)
     )
     hass.http.register_view(OIDCFinishView(state_store))
+    hass.http.register_view(
+        OIDCDeviceView(state_store, WrongCodeRateLimit(), force_https)
+    )
+    hass.http.register_view(
+        OIDCDeviceConfirmView(state_store, provider.name, force_https)
+    )
 
     _LOGGER.info("Registered OIDC views")
 

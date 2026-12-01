@@ -59,6 +59,7 @@ function loadPage() {
         "device-instructions": fakeElement(),
         "device-code": fakeElement(),
         "device-waiting": fakeElement(),
+        "device-linked": fakeElement({ hidden: true }),
         "device-expired": fakeElement({ hidden: true }),
         "device-check-again": fakeElement({
             textContent: "Check again",
@@ -115,7 +116,8 @@ function loadPage() {
         page.latest().emit("error");
     };
     page.isExpiredShown = () => (
-        ["device-instructions", "device-code", "device-waiting"].every((id) => page.elements[id].hidden)
+        ["device-instructions", "device-code", "device-waiting", "device-linked"]
+            .every((id) => page.elements[id].hidden)
         && !page.elements["device-expired"].hidden
     );
     return page;
@@ -150,6 +152,30 @@ test("finishes the login with a POST once the code is approved", () => {
     assert.equal(page.forms[0].action, "/auth/oidc/finish");
     assert.ok(page.forms[0].submitted);
     assert.equal(page.latest().readyState, FakeEventSource.CLOSED);
+});
+
+test("asks to confirm on the other device once a browser logged in, until cancelled", () => {
+    const page = loadPage();
+    const steps = ["device-instructions", "device-code", "device-waiting"];
+    const isLinkedShown = () => (
+        steps.every((id) => page.elements[id].hidden) && !page.elements["device-linked"].hidden
+    );
+
+    page.latest().emit("linked");
+    assert.ok(isLinkedShown());
+
+    page.latest().emit("waiting");
+    assert.ok(steps.every((id) => !page.elements[id].hidden));
+    assert.ok(page.elements["device-linked"].hidden);
+});
+
+test("an expired login also hides the request to confirm", () => {
+    const page = loadPage();
+
+    page.latest().emit("linked");
+    page.latest().emit("expired");
+
+    assert.ok(page.isExpiredShown());
 });
 
 test("leaves reconnecting to EventSource while it is still trying", () => {

@@ -2,7 +2,7 @@
 
 import base64
 import logging
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlparse
 
 from aiohttp import web
 from homeassistant.core import HomeAssistant
@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from ..provider import OpenIDAuthProvider
 from ..tools.helpers import get_url
 from ..tools.http_route_takeover import Handler, take_over_get_route
+from ..tools.proxy_check import origin_with_port, report_origin_mismatch
 from .welcome import PATH as WELCOME_PATH
 
 PATH = "/auth/authorize"
@@ -53,6 +54,22 @@ class AuthorizeRedirect:
         decoded_redirect_uri = unquote(redirect_uri)
         return "skip_oidc_redirect=true" not in decoded_redirect_uri
 
+    def check_origin(self, req: web.Request) -> None:
+        """Report a reverse proxy that changes the address Home Assistant sees.
+
+        When the frontend opens this page, the browser says it came from a page on
+        the same address (Sec-Fetch-Site), and which page that was (Referer). That is
+        the address the browser really opened. Other apps and logins are not checked.
+        """
+        referer = req.headers.get("Referer")
+        if req.headers.get("Sec-Fetch-Site") != "same-origin" or not referer:
+            return
+
+        browser = origin_with_port(urlparse(referer))
+        seen = origin_with_port(urlparse(get_url("/", self.force_https)))
+        if browser and seen and browser != seen:
+            report_origin_mismatch(self.provider.hass, seen, browser)
+
     def welcome_location(self, req: web.Request) -> str:
         """Build the welcome URL that returns to this login page afterwards."""
         # Only the scheme changes, not http:// inside query values like redirect_uri
@@ -71,6 +88,7 @@ class AuthorizeRedirect:
 
         async def get(req: web.Request) -> web.StreamResponse:
             if self.should_redirect(req):
+                self.check_origin(req)
                 raise web.HTTPFound(location=self.welcome_location(req))
 
             return await original_handler(req)

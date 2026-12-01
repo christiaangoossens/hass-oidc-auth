@@ -329,7 +329,7 @@ async def get_login_state(hass: HomeAssistant, hass_client):
     state_id, resp = await get_callback_response(hass, hass_client)
 
     assert resp.status == 302
-    assert resp.headers["Location"].endswith("/auth/oidc/finish")
+    assert resp.headers["Location"].endswith("skip_oidc_redirect=true")
 
     return state_id
 

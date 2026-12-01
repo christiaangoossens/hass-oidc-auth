@@ -5,6 +5,9 @@
     {% block head %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {# Home Assistant sends no-referrer, which makes browsers send "Origin: null" with
+    our forms. Like the frontend, allow it on this address only, so forms can be checked #}
+    <meta name="referrer" content="same-origin">
     <link rel="icon" href="/static/icons/favicon.ico" />
     <title>{% block title %}{% endblock %}</title>
     <link rel="preload" as="font" type="font/woff2" crossorigin="anonymous"
@@ -17,14 +20,15 @@
 
 <body class="bg-background text-foreground flex items-center justify-center min-h-full p-4">
     {% block layout %}
-    <div class="w-full max-w-sm">
+    <div class="w-full {% block width %}max-w-sm{% endblock %}">
         <div class="flex items-center justify-center mb-8">
             <img src="{{ "/static/auth_oidc/icon.png" | static_url }}" alt="" class="h-14 w-14">
         </div>
         <div class="bg-card text-foreground border border-divider rounded-xl p-4">
             {% block content %}{% endblock %}
         </div>
-        <div class="flex justify-end pt-2">
+        <div class="flex justify-between gap-4 pt-3">
+            <div>{% block footer_start %}{% endblock %}</div>
             <a href="{{ help_url }}" target="_blank"
                 rel="noreferrer noopener"
                 class="inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">

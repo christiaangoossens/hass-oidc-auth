@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ t('device_confirm.title') }}{% endblock %}
+{# More room for the details, as this page is mostly opened on a computer #}
+{% block width %}max-w-md{% endblock %}
+{% block head %}
+{{ super() }}
+{% endblock %}
+{% block content %}
+{% import "_alert.html" as ui %}
+{% import "_device_details.html" as details with context %}
+<div>
+    <h1 id="device-confirm-heading" class="mb-4 text-center text-3xl font-normal">
+        {% if device_name %}{{ t('device_confirm.heading', device=device_name) }}{% else %}{{ t('device_confirm.heading_unidentified') }}{% endif %}
+    </h1>
+    <p class="mb-4 text-center">{{ t('device_confirm.lead') }}</p>
+
+    <div class="mb-4">
+        {{ details.box("device-confirm", device_code, device_label, device_ip) }}
+    </div>
+
+    {# The account on its own, so it is clear which account the app gets #}
+    <p class="mb-6 text-center">
+        {{ t('device_confirm.account') }}
+        <span id="device-confirm-account" class="mt-2 block font-bold">
+            {{ account or t('device_confirm.account_unknown', name=provider_name) }}
+        </span>
+    </p>
+
+    {% if other_network %}
+        <div id="device-confirm-other-network" class="mb-6">
+            {% call ui.alert('warning') %}{{ t('device_confirm.other_network') }}{% endcall %}
+        </div>
+    {% endif %}
+
+    <form method="post">
+        <input type="hidden" name="token" value="{{ token }}">
+        <button
+            id="device-confirm-button"
+            type="submit"
+            name="action"
+            value="confirm"
+            class="mb-4 inline-flex items-center justify-center w-full h-10 px-4 bg-primary text-white font-medium leading-none rounded-full
+                transition-colors duration-150 ease-out hover:bg-primary-hover
+                focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
+                hover:cursor-pointer"
+        >
+            {{ t('device_confirm.confirm_button') }}
+        </button>
+        <button
+            id="device-cancel-button"
+            type="submit"
+            name="action"
+            value="cancel"
+            class="inline-flex items-center justify-center w-full h-10 px-4 bg-card text-foreground font-medium leading-none rounded-full
+                border border-divider transition-colors duration-150 ease-out hover:bg-input
+                focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
+                hover:cursor-pointer"
+        >
+            {{ t('device_confirm.cancel_button') }}
+        </button>
+    </form>
+</div>
+{% endblock %}

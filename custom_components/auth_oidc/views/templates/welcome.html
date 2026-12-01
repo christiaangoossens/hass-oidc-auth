@@ -3,30 +3,64 @@
 {% block head %}
 {{ super() }}
 {% endblock %}
+{# Not in the app: leaving this page there would stop it from signing in #}
+{% block footer_start %}
+    {% if not code %}
+        <a id="device-page-link" href="{{ device_url }}" class="text-sm text-muted hover:text-foreground">
+            {{ t('welcome.enter_app_code') }}
+        </a>
+    {% endif %}
+{% endblock %}
 {% block content %}
 {% import "_alert.html" as ui %}
+{% import "_device_details.html" as details with context %}
 <div class="text-center">
     {% if code %}
-        <div>
-            <p id="device-instructions">{{ t('welcome.device_instructions') }}</p>
-            <div class="mt-4 text-3xl tracking-wide font-medium bg-input border border-divider rounded-lg py-4 px-6 inline-block" id="device-code">
+        <div class="text-left">
+            {# The address is text, not a link: opening it here would leave the app's page #}
+            <ol id="device-instructions" class="list-decimal ps-6">
+                <li class="mb-6">
+                    {{ t('welcome.device_step_visit') }}
+                    <span id="device-url" class="block break-all font-medium text-primary select-all">{{ device_url }}</span>
+                    <span class="mt-1 block text-sm text-muted">{{ t('welcome.device_network_hint') }}</span>
+                </li>
+                <li>{{ t('welcome.device_step_code') }}</li>
+            </ol>
+            <div id="device-code" class="mt-4 w-full rounded-lg border border-divider bg-input py-4 text-center text-3xl font-medium tracking-wide">
                 {{ code }}
             </div>
             <div aria-live="polite">
                 <div id="device-waiting" class="mt-4">
                     {% call ui.alert('info') %}{{ t('welcome.device_wait_hint') }}{% endcall %}
                 </div>
+                {# Replaces the steps and the code, so the change can't be missed #}
+                <div id="device-linked" class="py-4 text-center" hidden>
+                    <svg class="mx-auto h-12 w-12 animate-spin" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                        <circle class="stroke-divider" cx="24" cy="24" r="20" stroke-width="4" />
+                        <circle class="stroke-primary" cx="24" cy="24" r="20" stroke-width="4" stroke-linecap="round"
+                            stroke-dasharray="31.4 94.3" />
+                    </svg>
+                    <h1 class="mt-4 text-2xl font-normal">{{ t('welcome.device_linked_heading') }}</h1>
+                    <p class="mt-2">{{ t('welcome.device_linked') }}</p>
+                    {# The same rows as on the confirmation page, so they can be compared #}
+                    <p class="mt-4 text-sm text-muted">{{ t('welcome.device_linked_check') }}</p>
+                    <div class="mt-2">
+                        {{ details.box("device-linked", code, device_label, device_ip) }}
+                    </div>
+                </div>
                 <div id="device-expired" class="mt-4" hidden>
                     {% call ui.alert('warning') %}{{ t('welcome.device_expired') }}{% endcall %}
                 </div>
             </div>
-            <button id="device-check-again" type="button"
-                data-checking="{{ t('welcome.device_checking') }}"
-                data-new-code="{{ t('welcome.device_new_code') }}"
-                class="
-                    mt-4 text-sm font-medium text-primary hover:cursor-pointer rounded
-                    focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
-                ">{{ t('welcome.device_check_again') }}</button>
+            <div class="text-center">
+                <button id="device-check-again" type="button"
+                    data-checking="{{ t('welcome.device_checking') }}"
+                    data-new-code="{{ t('welcome.device_new_code') }}"
+                    class="
+                        mt-4 text-sm font-medium text-primary hover:cursor-pointer rounded
+                        focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
+                    ">{{ t('welcome.device_check_again') }}</button>
+            </div>
         </div>
         <script src="{{ "/static/auth_oidc/device.js" | static_url }}"></script>
     {% else %}

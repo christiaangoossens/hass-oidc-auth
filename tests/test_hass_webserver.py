@@ -21,11 +21,13 @@ from auth_oidc.config.const import (
 from homeassistant.components.http import DOMAIN as HTTP_DOMAIN
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
 from custom_components.auth_oidc import DOMAIN
 from custom_components.auth_oidc.endpoints import device_sse
 from custom_components.auth_oidc.tools.http_route_takeover import take_over_get_route
+from custom_components.auth_oidc.tools.proxy_check import ISSUE_ID, origin_with_port
 from custom_components.auth_oidc.tools.types import OIDCFlow
 
 from .integration import get_state_store
@@ -292,6 +294,149 @@ async def test_welcome_rejects_weird_origin_redirect_uri(
     assert "Invalid redirect_uri, please restart login." in await resp.text()
 
 
+async def open_login_page_from(
+    client, page: str | None, fetch_site: str | None = "same-origin"
+):
+    """Open the login page with the headers a browser sends when it comes from page.
+
+    From the frontend that is Sec-Fetch-Site: same-origin and the frontend's
+    address as Referer."""
+    origin = get_test_origin(client)
+    query = urlencode(
+        {
+            "response_type": "code",
+            "client_id": f"{origin}/",
+            "redirect_uri": f"{origin}/?auth_callback=1",
+        }
+    )
+    headers = {}
+    if page is not None:
+        headers["Referer"] = page
+    if fetch_site is not None:
+        headers["Sec-Fetch-Site"] = fetch_site
+
+    return await client.get(
+        f"/auth/authorize?{query}", headers=headers, allow_redirects=False
+    )
+
+
+def proxy_issue(hass: HomeAssistant) -> ir.IssueEntry | None:
+    """Return the repair issue about the reverse proxy, if any."""
+    return ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_ID)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("browser_origin", "shown"),
+    [
+        # The proxy changes the Host header (#478)
+        ("https://ha.example.com", "https://ha.example.com:443"),
+        # The proxy doesn't send X-Forwarded-Proto, so the callback URL is http
+        ("https://127.0.0.1:{port}", "https://127.0.0.1:{port}"),
+        # The proxy drops or changes the port
+        ("http://127.0.0.1:1", "http://127.0.0.1:1"),
+    ],
+)
+async def test_proxy_that_changes_the_address_is_reported_once(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    caplog,
+    browser_origin: str,
+    shown: str,
+):
+    """A login started at another address than Home Assistant sees shows a repair
+    issue with both addresses and logs a warning once, the login still goes on."""
+    await setup_mock_authorize_route(hass)
+    await setup(hass)
+
+    client = await hass_client()
+    seen_origin = get_test_origin(client)
+    port = urlparse(seen_origin).port
+
+    for _ in range(2):
+        resp = await open_login_page_from(
+            client, f"{browser_origin.format(port=port)}/lovelace/0"
+        )
+        assert resp.status == 302
+        assert urlparse(resp.headers["Location"]).path == "/auth/oidc/welcome"
+
+    issue = proxy_issue(hass)
+    assert issue is not None
+    assert issue.translation_placeholders == {
+        "browser_origin": shown.format(port=port),
+        "seen_origin": seen_origin,
+    }
+    assert caplog.text.count("Is your reverse proxy configured correctly?") == 1
+
+
+@pytest.mark.parametrize(
+    ("url", "origin"),
+    [
+        ("https://ha.example.com/lovelace/0", "https://ha.example.com:443"),
+        ("http://HA.example.com:80/", "http://ha.example.com:80"),
+        ("https://user@ha.example.com:8123/", "https://ha.example.com:8123"),
+        ("https://[::1]:8443/", "https://[::1]:8443"),
+        ("https://ha.example.com:99999/", None),
+        ("ftp://ha.example.com/", None),
+        ("/lovelace/0", None),
+    ],
+)
+def test_origin_with_port(url: str, origin: str | None):
+    """Addresses are compared with their port, the default one if none is given."""
+    assert origin_with_port(urlparse(url)) == origin
+
+
+@pytest.mark.asyncio
+async def test_matching_address_is_not_reported(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+):
+    """A login started at the address Home Assistant sees shows no repair issue."""
+    await setup_mock_authorize_route(hass)
+    await setup(hass)
+
+    client = await hass_client()
+    resp = await open_login_page_from(client, f"{get_test_origin(client)}/")
+
+    assert resp.status == 302
+    assert proxy_issue(hass) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("page", "fetch_site"),
+    [
+        # Another app on another domain that logs in with Home Assistant (#318)
+        ("https://evcc.example.com/", "cross-site"),
+        # Another app on a subdomain of the same domain
+        ("https://evcc.example.com/", "same-site"),
+        # The mobile app opening the page, or a typed address
+        (None, "none"),
+        # A browser that doesn't send Sec-Fetch-Site
+        ("https://ha.example.com/", None),
+        # The page didn't send a Referer
+        (None, "same-origin"),
+        # Anyone can send these headers, so other text is never shown in Home Assistant
+        ("https://*ha*.example.com/", "same-origin"),
+    ],
+)
+async def test_only_plain_addresses_from_the_frontend_are_checked(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    page: str | None,
+    fetch_site: str | None,
+):
+    """Logins that don't come from the frontend, or whose address can't be shown
+    safely, are not reported."""
+    await setup_mock_authorize_route(hass)
+    await setup(hass)
+
+    client = await hass_client()
+    resp = await open_login_page_from(client, page, fetch_site)
+
+    assert resp.status == 302
+    assert proxy_issue(hass) is None
+
+
 @pytest.mark.asyncio
 async def test_welcome_accepts_host_starting_with_auth(
     hass: HomeAssistant, hass_client: ClientSessionGenerator
@@ -424,6 +569,34 @@ async def test_welcome_sets_secure_state_cookie_flags(
     assert "SameSite=Lax" in set_cookie
     assert "HttpOnly" in set_cookie
     assert "Max-Age=300" in set_cookie
+
+
+@pytest.mark.asyncio
+async def test_welcome_stores_the_app_label_with_the_device_code(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+):
+    """The mobile welcome page keeps a readable label of the app, not its user agent."""
+    await setup(hass)
+
+    client = await hass_client()
+    redirect_uri = create_redirect_uri(MOBILE_CLIENT_ID, get_test_origin(client))
+    user_agent = "Mozilla/5.0 Home Assistant/2026.11.1 (Android 15; Pixel 8)"
+
+    resp = await client.get(
+        f"/auth/oidc/welcome?redirect_uri={encode_redirect_uri(redirect_uri)}",
+        headers={"User-Agent": user_agent},
+        allow_redirects=False,
+    )
+    assert resp.status == 200
+
+    [state] = get_state_store(hass).get_data().values()
+    assert state["device_code"] is not None
+    assert state["device_label"] == {
+        "model": "Pixel 8",
+        "platform": "Android",
+        "system": "Android 15",
+        "app_version": "2026.11.1",
+    }
 
 
 @pytest.mark.asyncio
@@ -593,8 +766,7 @@ async def test_login_pages_reject_a_state_from_another_ip(
     assert resp.headers["Location"].endswith(WELCOME_PATH)
 
     for resp in (
-        await client.get("/auth/oidc/finish"),
-        await client.post("/auth/oidc/finish", data={"device_code": "123456"}),
+        await client.post("/auth/oidc/finish"),
         await client.get(f"/auth/oidc/callback?code=code&state={state}"),
     ):
         assert resp.status == 400
@@ -947,29 +1119,14 @@ async def test_callback_rejects_invalid_role(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("method", "data"),
-    [
-        ("get", None),
-        ("post", {}),
-        ("post", {"device_code": "456888"}),
-    ],
-)
 async def test_finish_requires_state_cookie(
-    hass: HomeAssistant,
-    hass_client: ClientSessionGenerator,
-    method: str,
-    data: dict | None,
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
 ):
-    """Finish endpoint should require the OIDC state cookie for both GET and POST."""
+    """Finishing a login requires the OIDC state cookie."""
     await setup(hass)
 
     client = await hass_client()
-    request = getattr(client, method)
-    if data is None:
-        resp = await request("/auth/oidc/finish", allow_redirects=False)
-    else:
-        resp = await request("/auth/oidc/finish", data=data, allow_redirects=False)
+    resp = await client.post("/auth/oidc/finish", allow_redirects=False)
 
     assert resp.status == 400
     assert "Missing state cookie" in await resp.text()

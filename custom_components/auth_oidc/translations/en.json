@@ -92,5 +92,11 @@
         }
       }
     }
+  },
+  "issues": {
+    "proxy_origin_mismatch": {
+      "title": "Your reverse proxy is probably misconfigured, which might break OIDC login.",
+      "description": "Your browser opened `{browser_origin}`, but Home Assistant sees `{seen_origin}`, so OIDC logins will likely fail.\n\nTo fix this, let your reverse proxy pass the original `Host`, `X-Forwarded-Port` and `X-Forwarded-Proto` headers, and add the proxy to `trusted_proxies` in the `http` configuration.\n\nIf you don't recognize the first address, you can ignore this."
+    }
   }
 }

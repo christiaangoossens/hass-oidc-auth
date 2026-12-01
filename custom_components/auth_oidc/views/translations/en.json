@@ -4,33 +4,56 @@
   },
   "welcome": {
     "title": "OIDC Login - Home Assistant",
-    "device_instructions": "Please login to Home Assistant on another device and enter this code when asked:",
-    "device_wait_hint": "The login will continue automatically when you complete the login on your other device. Please keep the app open.",
-    "device_check_again": "Approved already? Check again",
+    "device_step_visit": "Using a browser on another device, visit:",
+    "device_network_hint": "If this address doesn't open, use a device on the same network as this phone.",
+    "device_step_code": "And enter the code",
+    "device_wait_hint": "The app signs in by itself once you confirm on the other device. Please keep the app open.",
+    "device_linked_heading": "Waiting for confirmation",
+    "device_linked": "Press Confirm on your other device to sign in this app. Please keep the app open.",
+    "device_linked_check": "Check that the other device shows these details:",
+    "device_check_again":"Confirmed already? Check again",
     "device_checking": "Checking…",
     "device_expired": "This code has expired or the connection was lost. Get a new code to try again.",
     "device_new_code": "Get a new code",
     "login_with": "Login with {name}",
     "or_login_with": "Or log in with",
-    "default_login": "Default login (username & password)"
+    "default_login": "Default login (username & password)",
+    "enter_app_code": "Use mobile app code"
   },
-  "finish": {
-    "title": "Logged in! - Home Assistant",
-    "heading": "Logged in!",
-    "continue_heading": "Continue on this device",
-    "continue_text": "Tap Continue to login to Home Assistant on this device.",
-    "continue_button": "Continue on this device",
-    "device_code_heading": "Use a code from another device",
-    "device_code_text": "On your other device, open the Home Assistant app. You will see a 6-digit code.",
-    "device_code_input_text": "Input that code here and click Approve to login on the other device.",
-    "approve_button": "Approve login on the other device"
+  "device": {
+    "title": "Sign in to the mobile app - Home Assistant",
+    "heading": "Sign in to the mobile app",
+    "instructions": "Enter the 6-digit code shown in the mobile app.",
+    "continue_button": "Continue",
+    "wrong_code": "This code is not valid or has expired. Check the code in the app and try again.",
+    "too_many_codes": "Too many wrong codes. Wait a few minutes and try again.",
+    "busy": "Too many wrong codes were entered recently. Wait a minute and try again, or use a device on the same network as the phone."
+  },
+  "device_label": {
+    "platform_device": "{platform} device",
+    "app_version": "HA app {version}",
+    "unidentified": "Unidentified device"
+  },
+  "device_confirm": {
+    "title": "Confirm sign-in - Home Assistant",
+    "heading": "Allow the app on {device} to sign in?",
+    "heading_unidentified": "Allow the app to sign in?",
+    "lead": "Only confirm if these details match the app on your own phone or tablet.",
+    "code": "Code",
+    "device": "Device",
+    "account": "The app will be signed in to this account:",
+    "account_unknown": "Your account at {name}",
+    "ip_address": "IP address",
+    "other_network": "This app is on a different network than this browser. Only confirm if you started this sign-in yourself.",
+    "confirm_button": "Confirm",
+    "cancel_button": "Cancel"
   },
   "device_success": {
     "title": "Done! - Home Assistant",
-    "heading": "Success!",
-    "message": "You have successfully logged in on your mobile device. It should continue the login soon.",
-    "logged_out": "You have been logged out on this device.",
-    "restart_button": "Restart"
+    "heading": "Almost done",
+    "message": "Return to the Home Assistant app to finish signing in. You can close this page.",
+    "cancelled_heading": "Sign-in cancelled",
+    "cancelled_message": "The app was not signed in. You can close this page, or enter the code from the app again."
   },
   "redirect": {
     "title": "OIDC Redirect - Home Assistant",
@@ -38,7 +61,7 @@
   },
   "error": {
     "title": "Oops! - Home Assistant",
-    "heading": "Login failed.",
+    "heading": "Something went wrong.",
     "try_again": "Try again",
     "messages": {
       "missing_state_cookie": "Missing state cookie, please restart login.",
@@ -49,8 +72,9 @@
       "user_not_allowed": "This account is not allowed to log in to Home Assistant, contact your administrator!",
       "save_user_info_failed": "Failed to save user information, session probably expired. Please sign in again.",
       "invalid_state": "Invalid state, please restart login.",
-      "device_link_failed": "Failed to link state to device code, please check the code and try again.",
-      "device_code_attempts_exceeded": "Too many wrong device codes, please restart login.",
+      "device_code_expired": "This code has expired or someone else already used it. Check the app: if it shows a new code, enter that one.",
+      "device_confirm_failed": "This confirmation is no longer valid. Try again to continue.",
+      "untrusted_origin": "This request came from another website. Open this page directly and try again.",
       "invalid_redirect_uri": "Invalid redirect_uri, please restart login.",
       "device_code_failed": "Failed to generate device code, please restart login.",
       "misconfigured": "Integration is misconfigured, discovery could not be obtained.",

@@ -1,5 +1,8 @@
 """Helper functions for the integration."""
 
+from datetime import timedelta
+from urllib.parse import urlparse
+
 from aiohttp import web
 from homeassistant.components import http
 
@@ -20,6 +23,21 @@ def get_url(path: str, force_https: bool) -> str:
     if force_https:
         base_uri = base_uri.replace("http://", "https://")
     return f"{base_uri}{path}"
+
+
+def is_sent_from_here(request: web.Request, force_https: bool) -> bool:
+    """Check that a form was sent from a page of this Home Assistant.
+
+    Browsers send the Origin header with every POST, another website can't
+    change it. A missing header is accepted, only very old browsers leave it out.
+    """
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return True
+
+    ours = urlparse(get_url("/", force_https))
+    theirs = urlparse(origin)
+    return (theirs.scheme, theirs.netloc.lower()) == (ours.scheme, ours.netloc.lower())
 
 
 def get_accept_language() -> str | None:
@@ -46,10 +64,12 @@ def get_state_id(request: web.Request) -> str | None:
     return request.cookies.get(STATE_COOKIE_NAME)
 
 
-def state_cookie_header(state_id: str, secure: bool) -> dict[str, str]:
-    """Return the header that sets the state cookie, for as long as the state lives."""
+def state_cookie_header(
+    state_id: str, secure: bool, lifetime: timedelta = STATE_TTL
+) -> dict[str, str]:
+    """Return the header that sets the state cookie, for as long as the state can live."""
     secure_flag = "; Secure" if secure else ""
-    max_age = int(STATE_TTL.total_seconds())
+    max_age = int(lifetime.total_seconds())
 
     return {
         "set-cookie": f"{STATE_COOKIE_NAME}={state_id}; Path=/auth/; SameSite=Lax; "

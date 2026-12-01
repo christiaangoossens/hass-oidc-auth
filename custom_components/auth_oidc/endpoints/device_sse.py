@@ -23,6 +23,8 @@ HEADERS = {
 }
 
 EXPIRED_EVENT = b"event: expired\ndata: false\n\n"
+WAITING_EVENT = b"event: waiting\ndata: false\n\n"
+LINKED_EVENT = b"event: linked\ndata: false\n\n"
 
 
 class OIDCDeviceSSE(HomeAssistantView):
@@ -62,10 +64,14 @@ class OIDCDeviceSSE(HomeAssistantView):
     async def _wait_for_approval(
         self, response: web.StreamResponse, state_id: str, ip: str | None
     ) -> None:
-        """Poll the state until it is ready or expired, with keepalives in between."""
+        """Poll the state until it is ready or expired, with keepalives in between.
+
+        Meanwhile it says whether a browser logged in and the user still has to confirm
+        there ("linked"), or not yet or no longer after Cancel ("waiting")."""
         loop = asyncio.get_running_loop()
+        status = self._status(state_id, ip)
+        await response.write(status)
         last_write = loop.time()
-        await response.write(b"event: waiting\ndata: false\n\n")
 
         while True:
             if self.state_store.is_state_ready(state_id, ip):
@@ -76,8 +82,19 @@ class OIDCDeviceSSE(HomeAssistantView):
                 await response.write(EXPIRED_EVENT)
                 return
 
-            if loop.time() - last_write >= KEEPALIVE_SECONDS:
+            if (new_status := self._status(state_id, ip)) != status:
+                status = new_status
+                await response.write(status)
+                last_write = loop.time()
+            elif loop.time() - last_write >= KEEPALIVE_SECONDS:
                 await response.write(b": keepalive\n\n")
                 last_write = loop.time()
 
             await asyncio.sleep(POLL_SECONDS)
+
+    def _status(self, state_id: str, ip: str | None) -> bytes:
+        """Return the event for whether the user still has to confirm elsewhere."""
+        if self.state_store.is_awaiting_confirmation(state_id, ip):
+            return LINKED_EVENT
+
+        return WAITING_EVENT

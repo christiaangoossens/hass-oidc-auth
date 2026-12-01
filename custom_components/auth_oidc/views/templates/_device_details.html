@@ -1,0 +1,14 @@
+{# The app's details, the same on the phone and on the confirmation page so they can be compared #}
+{# {{ details.box("device-confirm", code, label, ip) }} — prefix makes the element ids #}
+{% macro box(prefix, code, label, ip) -%}
+<dl class="rounded-lg border border-divider bg-background p-4 text-left">
+    <dt class="text-sm text-muted">{{ t('device_confirm.code') }}</dt>
+    <dd id="{{ prefix }}-code" class="mb-3 font-medium text-foreground">{{ code }}</dd>
+    <dt class="text-sm text-muted">{{ t('device_confirm.device') }}</dt>
+    <dd id="{{ prefix }}-device" class="mb-3 font-medium text-foreground">
+        {{ label or t('device_label.unidentified') }}
+    </dd>
+    <dt class="text-sm text-muted">{{ t('device_confirm.ip_address') }}</dt>
+    <dd id="{{ prefix }}-ip" class="font-medium text-foreground">{{ ip }}</dd>
+</dl>
+{%- endmacro %}
