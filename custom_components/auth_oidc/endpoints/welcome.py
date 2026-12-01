@@ -9,7 +9,8 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 
 from ..provider import OpenIDAuthProvider
-from ..stores.state_store import MAX_DEVICE_LIFETIME, STATE_TTL, StateStore
+from ..stores.device_signin import MAX_DEVICE_LIFETIME
+from ..stores.state_store import STATE_TTL, StateStore
 from ..tools.device_label import parse_device_label
 from ..tools.helpers import (
     concat_url_query,

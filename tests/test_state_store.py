@@ -8,13 +8,13 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 
+from custom_components.auth_oidc.stores.device_signin import MAX_DEVICE_LIFETIME
 from custom_components.auth_oidc.stores.state_store import (
-    MAX_DEVICE_LIFETIME,
     MAX_STATES,
     STATE_TTL,
     StateStore,
-    client_network,
 )
+from custom_components.auth_oidc.tools.network import client_network
 from custom_components.auth_oidc.tools.types import DeviceLabel, OIDCFlow, UserDetails
 
 TEST_IP = "127.0.0.1"

@@ -6,8 +6,9 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.http.ban import process_wrong_login
 
+from ..stores.device_signin import MAX_DEVICE_LIFETIME
 from ..stores.rate_limit import Limit, WrongCodeRateLimit
-from ..stores.state_store import MAX_DEVICE_LIFETIME, StateStore
+from ..stores.state_store import StateStore
 from ..tools.helpers import (
     error_response,
     get_url,

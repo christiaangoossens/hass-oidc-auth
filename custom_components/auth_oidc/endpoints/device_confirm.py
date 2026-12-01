@@ -3,7 +3,7 @@
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 
-from ..stores.state_store import StateStore, client_network
+from ..stores.state_store import StateStore
 from ..tools.device_label import UNIDENTIFIED, device_name, format_device_label
 from ..tools.helpers import (
     error_response,
@@ -13,6 +13,7 @@ from ..tools.helpers import (
     reset_state_cookie,
     template_response,
 )
+from ..tools.network import client_network
 from ..tools.types import UserDetails
 from ..views.i18n import async_get_translator
 from .device import PATH as DEVICE_PATH

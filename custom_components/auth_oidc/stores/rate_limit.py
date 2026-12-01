@@ -4,7 +4,7 @@ from collections import deque
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from .state_store import client_network
+from ..tools.network import client_network
 
 NETWORK_LIMIT = 10
 NETWORK_WINDOW = timedelta(minutes=5)
