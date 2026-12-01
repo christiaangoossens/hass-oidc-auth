@@ -128,8 +128,10 @@ async def test_app_is_signed_in_after_confirmation(
     assert 'id="device-code-input"' in await entry.text()
 
     await enter_code_and_log_in(hass, browser, code)
+    await listen_for_sse_events(stream, "linked")
     html, token = await open_confirmation(browser)
     assert "Sign in the Home Assistant app on Pixel 8?" in html
+    assert re.search(rf'id="device-confirm-code"[^>]*>{code}<', html)
     assert APP_LABEL in html
     assert "Test Name (testuser)" in html
     assert "127.0.0.1" in html
@@ -346,6 +348,30 @@ async def test_app_shows_where_to_enter_its_code(hass_client_no_auth):
     assert re.search(r'id="device-code"[^>]*>\s*\d{6}\s*<', html)
 
 
+@pytest.mark.parametrize(
+    ("user_agent", "label"),
+    [(APP_USER_AGENT, APP_LABEL), ("Mozilla/5.0", "Unidentified device")],
+)
+async def test_app_shows_what_the_confirmation_shows(
+    hass_client_no_auth, user_agent: str, label: str
+):
+    """While waiting, the app shows its code, label and IP address as the confirmation
+    does."""
+    phone = await hass_client_no_auth()
+    redirect_uri = create_redirect_uri(MOBILE_CLIENT_ID, get_test_origin(phone))
+
+    resp = await phone.get(
+        f"/auth/oidc/welcome?redirect_uri={encode_redirect_uri(redirect_uri)}",
+        headers={"User-Agent": user_agent},
+    )
+    html = await resp.text()
+
+    code = get_device_code(html)
+    assert re.search(rf'id="device-linked-code"[^>]*>{code}<', html)
+    assert re.search(rf'id="device-linked-device"[^>]*>\s*{re.escape(label)}\s*<', html)
+    assert re.search(r'id="device-linked-ip"[^>]*>127\.0\.0\.1<', html)
+
+
 async def test_during_a_flood_only_the_own_network_gets_through(
     hass: HomeAssistant, hass_client_no_auth
 ):
@@ -372,12 +398,15 @@ async def test_cancel_leaves_the_app_waiting(hass: HomeAssistant, hass_client_no
     _, code = await show_code(phone)
     await enter_code_and_log_in(hass, browser, code)
     _, token = await open_confirmation(browser)
+    stream = await phone.get("/auth/oidc/device-sse")
+    await listen_for_sse_events(stream, "linked")
 
     cancelled = await answer(browser, token, action="cancel")
 
     assert cancelled.status == 200
     assert 'id="mobile-cancelled-message"' in await cancelled.text()
     assert clears_state_cookie(cancelled)
+    await listen_for_sse_events(stream, "waiting")
     assert await start_first_login(phone) == "form:init"
     assert (await enter_code(await hass_client_no_auth(), code)).status == 302
 

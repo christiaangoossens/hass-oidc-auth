@@ -140,6 +140,7 @@ async def test_state_store_signs_in_a_device_after_confirmation(
 
     confirmation = state_store.start_confirmation(browser_state, BROWSER_IP)
     assert confirmation is not None
+    assert confirmation["device_code"] == code
     assert confirmation["device_label"] == PIXEL
     assert confirmation["device_ip"] == TEST_IP
     assert confirmation["user_details"] == user

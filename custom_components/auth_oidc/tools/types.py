@@ -97,6 +97,9 @@ class OIDCState(TypedDict):
 class DeviceConfirmation(TypedDict):
     """What the user confirms before a device may finish its login"""
 
+    # The code the app showed, so the user can compare it with the app
+    device_code: str | None
+
     # What the app tells about itself
     device_label: DeviceLabel | None
 

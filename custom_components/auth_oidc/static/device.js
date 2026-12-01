@@ -33,11 +33,20 @@
         button.textContent = isChecking ? button.dataset.checking : checkAgainLabel;
     }
 
+    // Linked: a browser logged in with the code, the user still has to confirm there.
+    // That replaces the steps and the code, which come back after Cancel.
+    function showLinked(isLinked) {
+        for (const id of ["device-instructions", "device-code", "device-waiting"]) {
+            document.getElementById(id).hidden = isLinked;
+        }
+        document.getElementById("device-linked").hidden = !isLinked;
+    }
+
     function showExpired() {
         stop();
         expired = true;
 
-        for (const id of ["device-instructions", "device-code", "device-waiting"]) {
+        for (const id of ["device-instructions", "device-code", "device-waiting", "device-linked"]) {
             document.getElementById(id).hidden = true;
         }
         document.getElementById("device-expired").hidden = false;
@@ -78,6 +87,8 @@
 
         source = new EventSource(STREAM_URL);
         source.addEventListener("open", () => { retries = 0; });
+        source.addEventListener("waiting", () => showLinked(false));
+        source.addEventListener("linked", () => showLinked(true));
         source.addEventListener("ready", finishLogin);
         source.addEventListener("expired", showExpired);
         source.addEventListener("error", retryLater);

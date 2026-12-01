@@ -11,15 +11,17 @@ from homeassistant.components.http import HomeAssistantView
 from ..provider import OpenIDAuthProvider
 from ..stores.device_signin import MAX_DEVICE_LIFETIME
 from ..stores.state_store import STATE_TTL, StateStore
-from ..tools.device_label import parse_device_label
+from ..tools.device_label import format_device_label, parse_device_label
 from ..tools.helpers import (
     concat_url_query,
     error_response,
+    get_accept_language,
     get_url,
     state_cookie_header,
     template_response,
 )
 from ..tools.types import OIDCWelcomeOptions
+from ..views.i18n import async_get_translator
 from .device import PATH as DEVICE_PATH
 
 PATH = "/auth/oidc/welcome"
@@ -161,12 +163,17 @@ class OIDCWelcomeView(HomeAssistantView):
         # Otherwise display the screen with either mobile sign in or the buttons
         # First generate code if mobile
         code = None
+        device_label = None
         if is_mobile:
             # Create a code to login
             label = parse_device_label(req.headers.get("User-Agent"))
             code = self.state_store.create_device_code(state_id, label)
             if not code:
                 return await error_response("device_code_failed", status=500)
+
+            # Shown while waiting, to compare with what the confirmation page shows
+            translator = await async_get_translator(get_accept_language())
+            device_label = format_device_label(label, translator)
 
         other_link = None
         if can_offer_other_login:
@@ -179,6 +186,8 @@ class OIDCWelcomeView(HomeAssistantView):
                 "name": self.oidc_provider.name,
                 "other_link": other_link,
                 "code": code,
+                "device_label": device_label,
+                "device_ip": req.remote,
                 "device_url": get_url(DEVICE_PATH, self.force_https),
             },
         )

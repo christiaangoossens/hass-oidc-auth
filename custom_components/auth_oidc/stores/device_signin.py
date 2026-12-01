@@ -106,6 +106,15 @@ class DeviceSignIn(ABC):
         self._extend(browser, DEVICE_CONFIRM_TTL)
         return True
 
+    def is_awaiting_confirmation(self, state_id: str, ip: str | None) -> bool:
+        """Check if a browser logged in for this device and has yet to confirm it."""
+        device = self._data.get(state_id)
+        return (
+            device is not None
+            and device["awaiting_confirmation"]
+            and self._is_valid(device, ip)
+        )
+
     def start_confirmation(
         self, state_id: str, ip: str | None
     ) -> DeviceConfirmation | None:
@@ -116,6 +125,7 @@ class DeviceSignIn(ABC):
 
         device["confirm_token"] = secrets.token_urlsafe(32)
         return {
+            "device_code": device["device_code"],
             "device_label": device["device_label"],
             "device_ip": device["ip_address"],
             "user_details": device["user_details"],

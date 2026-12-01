@@ -52,6 +52,7 @@ class OIDCDeviceConfirmView(HomeAssistantView):
         response = await template_response(
             "device_confirm",
             {
+                "device_code": confirmation["device_code"],
                 "device_name": device_name(label, translator),
                 "device_label": format_device_label(label, translator),
                 "device_ip": device_ip,

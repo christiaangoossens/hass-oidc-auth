@@ -535,7 +535,12 @@ async def test_device_waits_on_the_welcome_page(hass: HomeAssistant, hass_client
         assert status == 200
         assert 'id="device-instructions"' in mobile_html
         assert 'id="device-code"' in mobile_html
-        for element_id in ("device-waiting", "device-expired", "device-check-again"):
+        for element_id in (
+            "device-waiting",
+            "device-linked",
+            "device-expired",
+            "device-check-again",
+        ):
             assert f'id="{element_id}"' in mobile_html
         assert "/static/auth_oidc/device.js?v=" in mobile_html
 
