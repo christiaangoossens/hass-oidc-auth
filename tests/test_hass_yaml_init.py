@@ -8,7 +8,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from custom_components.auth_oidc import CONFIG_SCHEMA, DOMAIN
-from custom_components.auth_oidc.config.const import ADDITIONAL_SCOPES
+from custom_components.auth_oidc.config.const import (
+    ADDITIONAL_SCOPES,
+    CLAIMS,
+    CLAIMS_EXTRA,
+)
 from custom_components.auth_oidc.tools.oidc_client import OIDCClient
 
 
@@ -33,6 +37,12 @@ async def setup(hass: HomeAssistant, config: dict, expect_success: bool) -> None
             "client_id": "dummy",
             "discovery_url": "https://example.com/.well-known/openid-configuration",
             ADDITIONAL_SCOPES: "email phone",
+        },
+        {
+            "client_id": "dummy",
+            "discovery_url": "https://example.com/.well-known/openid-configuration",
+            ADDITIONAL_SCOPES: ["email"],
+            CLAIMS: {CLAIMS_EXTRA: ["sub", "email"]},
         },
     ],
 )

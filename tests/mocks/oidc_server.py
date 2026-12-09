@@ -22,6 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 BASE_URL = "https://oidc.example.com"
 SUBJECT = "testuser"
 ACCESS_TOKEN = "exampleAccessToken"
+EMAIL = "testuser@example.com"
 
 AuthorizeParams = dict[str, list[str]]
 
@@ -177,6 +178,7 @@ class MockOIDCServer:
             "nonce": query_params.get("nonce", [""])[0],
             "name": "Test Name",
             "preferred_username": self._get_username(),
+            "email": self._scenario.get("email", EMAIL),
             "nbf": now,
             "iat": now,
             "exp": now + 3600,
@@ -209,6 +211,16 @@ class MockOIDCServer:
             "name": "Test Name",
             "preferred_username": self._get_username(),
         }, 200
+
+    @staticmethod
+    def get_subject() -> str:
+        """Return the subject as issued by the provider."""
+        return SUBJECT
+
+    @staticmethod
+    def get_email() -> str:
+        """Return the email claim that's issued by the provider."""
+        return EMAIL
 
     @staticmethod
     def get_final_subject(subject: str = SUBJECT) -> str:

@@ -22,6 +22,10 @@ class UserDetails(TypedDict):
     # Home Assistant role to assign to this user
     role: UserRole
 
+    # Claims captured from the id_token/userinfo as requested by claims.extra,
+    # to be stored on the user's credential. Empty unless configured.
+    claims: dict[str, object]
+
 
 class OIDCFlow(TypedDict):
     """Secrets of a pending authorization request, needed to complete the token flow"""

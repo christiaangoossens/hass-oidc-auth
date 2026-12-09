@@ -10,7 +10,8 @@
   "config_flow": true,
   "dependencies": [
     "auth",
-    "http"
+    "http",
+    "websocket_api"
   ],
   "documentation": "https://github.com/christiaangoossens/hass-oidc-auth",
   "integration_type": "service",

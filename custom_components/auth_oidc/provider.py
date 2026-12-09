@@ -313,6 +313,18 @@ class OpenIDAuthProvider(AuthProvider):
 
         return None
 
+    def _get_credential_data(self, sub: str, meta: UserDetails) -> dict:
+        """Build the data to store on the user's credential for this login."""
+        data: dict[str, Any] = {"sub": sub}
+
+        # Only store captured claims if any were configured, to leave the
+        # credentials of everyone else exactly as they were
+        claims = meta.get("claims")
+        if claims:
+            data["claims"] = claims
+
+        return data
+
     # ====
     # Handler for user created and related functions (person creation)
     # ====
@@ -384,6 +396,13 @@ class OpenIDAuthProvider(AuthProvider):
 
         credential = await self._async_find_credential(sub)
         if credential is not None:
+            # The captured claims may have changed at the provider since the
+            # last login, so write them again. This also removes them again
+            # for users that stop capturing claims.
+            data = self._get_credential_data(sub, meta)
+            if credential.data != data:
+                self.store.async_update_user_credentials_data(credential, data)
+
             return credential
 
         user = await self._async_find_linkable_user(meta["username"])
@@ -404,7 +423,7 @@ class OpenIDAuthProvider(AuthProvider):
         # If no credential was found, create a new one. Username cannot be supplied
         # here as it won't be shown by Home Assistant regardless.
         # Source: homeassistant/components/config/auth.py, line 162
-        credential = self.async_create_credentials({"sub": sub})
+        credential = self.async_create_credentials(self._get_credential_data(sub, meta))
 
         if user is not None:
             _LOGGER.info(
