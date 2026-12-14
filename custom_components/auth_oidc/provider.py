@@ -26,6 +26,7 @@ from homeassistant.auth.providers import AUTH_PROVIDERS, AuthProvider, LoginFlow
 from homeassistant.components import http, person
 from homeassistant.const import CONF_ID, CONF_NAME, CONF_TYPE
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .config.const import (
     DEFAULT_TITLE,
@@ -34,10 +35,11 @@ from .config.const import (
     FEATURES_AUTOMATIC_PERSON_CREATION,
     FEATURES_AUTOMATIC_USER_LINKING,
     FEATURES_REQUIRE_EXISTING_USER,
+    SIGNAL_LOGIN,
 )
 from .stores.state_store import StateStore
 from .tools.helpers import get_state_id
-from .tools.types import UserDetails
+from .tools.types import OIDCLogin, UserDetails
 
 type IPAddress = IPv4Address | IPv6Address
 
@@ -313,6 +315,20 @@ class OpenIDAuthProvider(AuthProvider):
 
         return None
 
+    @callback
+    def _async_signal_login(self, user: User, meta: UserDetails) -> None:
+        """Tell other integrations which user logged in, with the claims we got.
+
+        A failing listener is logged by Home Assistant, it can't fail the login.
+        """
+        login: OIDCLogin = {
+            "user_id": user.id,
+            "sub": meta["sub"],
+            "issuer": meta["issuer"],
+            "claims": meta["claims"],
+        }
+        async_dispatcher_send(self.hass, SIGNAL_LOGIN, login)
+
     # ====
     # Handler for user created and related functions (person creation)
     # ====
@@ -336,6 +352,12 @@ class OpenIDAuthProvider(AuthProvider):
             user.id,
             credential.data["sub"],
         )
+
+        # Home Assistant only creates the user after we returned the credential,
+        # so this is the first moment we can tell who logged in
+        meta = self._user_meta.get(credential.data["sub"])
+        if meta is not None:
+            self._async_signal_login(user, meta)
 
         # If person creation is enabled, add a person for this user
         if self.create_persons:
@@ -384,6 +406,12 @@ class OpenIDAuthProvider(AuthProvider):
 
         credential = await self._async_find_credential(sub)
         if credential is not None:
+            existing_user = await self.hass.auth.async_get_user_by_credentials(
+                credential
+            )
+            if existing_user is not None:
+                self._async_signal_login(existing_user, meta)
+
             return credential
 
         user = await self._async_find_linkable_user(meta["username"])
@@ -416,6 +444,7 @@ class OpenIDAuthProvider(AuthProvider):
             # Link the credential to the existing user. This sets is_new to False,
             # preventing Home Assistant from provisioning another user.
             await self.store.async_link_user(user, credential)
+            self._async_signal_login(user, meta)
 
         # If the credential is still new, HA will automatically create a new user.
         return credential
