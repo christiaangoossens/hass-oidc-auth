@@ -9,6 +9,9 @@ from typing import Any
 
 DEFAULT_TITLE = "OpenID Connect (SSO)"
 DOMAIN = "auth_oidc"
+
+# Dispatcher signal sent when a user logged in, for other integrations to listen to.
+SIGNAL_LOGIN = "auth_oidc_login"
 REPO_ROOT_URL = "https://github.com/christiaangoossens/hass-oidc-auth/tree/v1.4.0"
 
 ## ===
