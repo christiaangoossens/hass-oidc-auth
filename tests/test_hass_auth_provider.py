@@ -13,9 +13,11 @@ from aiohttp import web
 from homeassistant.auth import InvalidAuthError
 from homeassistant.auth.models import AuthFlowContext, User
 from homeassistant.components.person import DOMAIN as PERSON_DOMAIN
-from homeassistant.core import HomeAssistant
+from homeassistant.const import MATCH_ALL
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
 
 from custom_components.auth_oidc import DOMAIN
@@ -28,13 +30,15 @@ from custom_components.auth_oidc.config.const import (
     FEATURES_AUTOMATIC_PERSON_CREATION,
     FEATURES_AUTOMATIC_USER_LINKING,
     FEATURES_REQUIRE_EXISTING_USER,
+    SIGNAL_LOGIN,
 )
 from custom_components.auth_oidc.endpoints.auth_providers import filter_providers
 from custom_components.auth_oidc.stores.state_store import LEGACY_STORAGE_KEY
 from custom_components.auth_oidc.tools.helpers import STATE_COOKIE_NAME
+from custom_components.auth_oidc.tools.types import OIDCLogin
 
 from .integration import get_oidc_provider, get_state_store
-from .mocks.oidc_server import SUBJECT, MockOIDCServer, mock_oidc_responses
+from .mocks.oidc_server import BASE_URL, SUBJECT, MockOIDCServer, mock_oidc_responses
 
 DEFAULT_CONFIG = {
     CLIENT_ID: "dummy",
@@ -407,6 +411,81 @@ async def test_full_login(hass: HomeAssistant, hass_client):
         assert user2.id == user.id
 
 
+@pytest.mark.asyncio
+async def test_login_signals_other_integrations(hass: HomeAssistant, hass_client):
+    """Other integrations are told who logged in, on the first and on later logins."""
+    await setup(hass, DEFAULT_CONFIG, True)
+
+    logins: list[OIDCLogin] = []
+    async_dispatcher_connect(hass, SIGNAL_LOGIN, logins.append)
+
+    with mock_oidc_responses():
+        # The first login creates the user, so it is signalled after that
+        state_id = await get_login_state(hass, hass_client)
+        user = await login_user(hass, state_id)
+        await hass.async_block_till_done()
+        assert len(logins) == 1
+
+        state_id2 = await get_login_state(hass, hass_client)
+        await login_user(hass, state_id2)
+        await hass.async_block_till_done()
+
+    assert len(logins) == 2
+    for login in logins:
+        assert login["user_id"] == user.id
+        assert login["sub"] == MockOIDCServer.get_final_subject()
+        assert login["issuer"] == BASE_URL
+
+        # The claims hold the subject as the identity provider issued it
+        assert login["claims"]["sub"] == SUBJECT
+        assert login["claims"]["name"] == "Test Name"
+
+
+@pytest.mark.asyncio
+async def test_login_signal_is_not_an_event(hass: HomeAssistant, hass_client):
+    """The claims never reach the event bus, as Home Assistant records its events."""
+    await setup(hass, DEFAULT_CONFIG, True)
+
+    events = []
+    hass.bus.async_listen(MATCH_ALL, events.append)
+
+    with mock_oidc_responses():
+        state_id = await get_login_state(hass, hass_client)
+        await login_user(hass, state_id)
+        await hass.async_block_till_done()
+
+    assert events
+    assert not any(SUBJECT in str(event.data) for event in events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.no_fail_on_log_exception
+async def test_login_survives_a_failing_listener(
+    hass: HomeAssistant, hass_client, caplog
+):
+    """An integration that fails to handle the login can't break the login."""
+    await setup(hass, DEFAULT_CONFIG, True)
+
+    @callback
+    def fail(_login: OIDCLogin) -> None:
+        raise RuntimeError("broken listener")
+
+    async_dispatcher_connect(hass, SIGNAL_LOGIN, fail)
+
+    with mock_oidc_responses():
+        state_id = await get_login_state(hass, hass_client)
+        user = await login_user(hass, state_id)
+        await hass.async_block_till_done()
+
+        # Also when the user already exists, where the signal is sent during the login
+        state_id2 = await get_login_state(hass, hass_client)
+        user2 = await login_user(hass, state_id2)
+        await hass.async_block_till_done()
+
+    assert user2.id == user.id
+    assert caplog.text.count("RuntimeError: broken listener") == 2
+
+
 async def test_login_ignores_name_claims_that_are_not_strings(
     hass: HomeAssistant, hass_client
 ):
@@ -450,9 +529,16 @@ async def test_login_with_linking(hass: HomeAssistant, hass_client):
         # Actually start the login and get a code
         state_id = await get_login_state(hass, hass_client)
 
+        logins: list[OIDCLogin] = []
+        async_dispatcher_connect(hass, SIGNAL_LOGIN, logins.append)
+
         # Use the stored state to login directly with the registered auth provider
         user2 = await login_user(hass, state_id)
         assert user2.id == user.id  # Assert that the user was linked
+
+        # The linked user is signalled, once
+        await hass.async_block_till_done()
+        assert [login["user_id"] for login in logins] == [user.id]
 
 
 @pytest.mark.asyncio
