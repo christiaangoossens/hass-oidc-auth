@@ -295,17 +295,32 @@ async def test_parse_user_details_uses_userinfo_for_missing_claims(
                     "name": "From UserInfo",
                     "preferred_username": "userinfo-user",
                     "groups": ["admins"],
+                    "email": "userinfo@example.com",
+                    "locale": "nl",
                 }
             ),
         ),
     ):
-        details = await client.parse_user_details({"sub": "subject"}, "access-token")
+        details = await client.parse_user_details(
+            {"sub": "subject", "email": "id-token@example.com"}, "access-token"
+        )
 
     expected_sub = hashlib.sha256(b"https://issuer.subject").hexdigest()
     assert details["sub"] == expected_sub
     assert details["display_name"] == "From UserInfo"
     assert details["username"] == "userinfo-user"
     assert details["role"] == "system-admin"
+
+    # All claims are passed on, those of the signed ID token win
+    assert details["issuer"] == "https://issuer"
+    assert details["claims"] == {
+        "sub": "subject",
+        "name": "From UserInfo",
+        "preferred_username": "userinfo-user",
+        "groups": ["admins"],
+        "email": "id-token@example.com",
+        "locale": "nl",
+    }
 
 
 @pytest.mark.asyncio
