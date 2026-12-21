@@ -21,12 +21,22 @@ else
     harness="pytest-homeassistant-custom-component"
 fi
 
+venv="$(mktemp -d)"
+trap 'rm -rf "$venv"' EXIT
+uv venv --quiet "$venv"
+
+# Home Assistant pins its dependencies per release in package_constraints.txt. Install
+# it first to find that file, so everything else resolves like it does for a real user.
+echo "Testing against $ha_spec using $harness"
+uv pip install --quiet --python "$venv/bin/python" "$ha_spec"
+constraints="$("$venv/bin/python" -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')"
+
 # The integration itself (with its runtime dependencies), without the locked dev group.
 # The pytest floor keeps uv from falling back to ancient harness releases that don't
 # pin Home Assistant, so a missing harness fails instead of testing the wrong version.
 # Coverage is only gated on the locked latest version: older versions skip version-specific
 # code paths. pytest-cov stays installed for the --cov options in pyproject.toml.
-echo "Testing against $ha_spec using $harness"
-uv run --isolated --no-project \
-    --with-editable . --with "$ha_spec" --with "$harness" --with "pytest>=8.4" --with pytest-cov \
-    pytest tests/ --no-cov "$@"
+uv pip install --quiet --python "$venv/bin/python" -c "$constraints" \
+    -e . "$ha_spec" "$harness" "pytest>=8.4" pytest-cov
+
+"$venv/bin/python" -m pytest tests/ --no-cov "$@"

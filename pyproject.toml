@@ -32,9 +32,6 @@ build-backend = "hatchling.build"
 
 [tool.uv]
 managed = true
-override-dependencies = [
-    "cryptography>=50.0",
-]
 
 [tool.hatch.metadata]
 allow-direct-references = true
