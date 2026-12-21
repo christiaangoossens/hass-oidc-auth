@@ -17,6 +17,7 @@ from .config import (
     CLIENT_SECRET,
     DISCOVERY_URL,
     DOMAIN,
+    ICON_URL,
     FEATURES,
     FEATURES_DEFAULT_REDIRECT,
     FEATURES_FORCE_HTTPS,
@@ -49,6 +50,7 @@ from .endpoints.authorize import take_over_authorize_page
 from .provider import OpenIDAuthProvider, has_login_hook
 from .stores.rate_limit import WrongCodeRateLimit
 from .stores.state_store import StateStore
+from .tools.helpers import set_icon_url
 from .tools.oidc_client import OIDCClient
 from .tools.types import OIDCWelcomeOptions
 
@@ -191,6 +193,9 @@ async def _setup_oidc_provider(hass: HomeAssistant, my_config: dict):
         map_groups_to_roles=my_config.get(MAP_GROUPS_TO_ROLES, True),
     )
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_CLOSE, oidc_client.async_close)
+
+    # Apply the configured branding to every page we serve
+    set_icon_url(my_config.get(ICON_URL))
 
     # Register the views
     force_https = features_config.get(FEATURES_FORCE_HTTPS, False)
