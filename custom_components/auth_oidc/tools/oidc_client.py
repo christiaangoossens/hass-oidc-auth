@@ -709,6 +709,7 @@ class OIDCClient:  # pylint: disable=too-many-instance-attributes
         # Fetch userinfo if there is an userinfo_endpoint available
         # and use the data to supply the missing values in id_token
         discovery_document = await self._fetch_discovery_document()
+        userinfo: dict[str, Any] = {}
         if "userinfo_endpoint" in discovery_document:
             userinfo_endpoint = discovery_document["userinfo_endpoint"]
             userinfo = await self._get_userinfo(userinfo_endpoint, access_token)
@@ -727,6 +728,10 @@ class OIDCClient:  # pylint: disable=too-many-instance-attributes
         if self.map_groups_to_roles:
             role = self._get_role_from_groups(id_token)
 
+        # All claims we received, for other integrations to use after the login.
+        # The ID token is signed, so its claims win over those of the userinfo.
+        claims = {**userinfo, **id_token}
+
         # Create a user details dict based on the contents of the id_token & userinfo
         return {
             # Subject Identifier. A locally unique and never reassigned identifier within the
@@ -742,6 +747,10 @@ class OIDCClient:  # pylint: disable=too-many-instance-attributes
             "username": self._get_string_claim(id_token, self.username_claim),
             # Role
             "role": role,
+            # Issuer, to tell identity providers apart
+            "issuer": discovery_document["issuer"],
+            # Claims
+            "claims": claims,
         }
 
     async def async_complete_token_flow(
@@ -793,11 +802,12 @@ class OIDCClient:  # pylint: disable=too-many-instance-attributes
                 id_token, token_response["access_token"]
             )
 
-            # Log which details were obtained for debugging
+            # Log which details were obtained for debugging, without the claims as
+            # those can hold anything the provider knows about the user.
             # Also log the original subject identifier such that you can look it up in your provider
             _LOGGER.debug(
                 "Obtained user details from OIDC provider: %s (issuer subject: %s)",
-                data,
+                {key: value for key, value in data.items() if key != "claims"},
                 id_token.get("sub"),
             )
             return data

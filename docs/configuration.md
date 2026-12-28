@@ -182,6 +182,9 @@ auth_oidc:
 > [!CAUTION]
 > Do not disable `tls_verify` in a production setting or when your Home Assistant installation is exposed outside of your network. If disabled, man-in-the-middle attacks can be used to change the provider configuration to allow fake tokens to be used.
 
+### Using more claims from your identity provider
+This integration only uses the claims it needs to log a user in. If you want to use other claims elsewhere in Home Assistant, your own custom integration can receive all claims upon every login. See [Using the login in your own integration](./login-signal.md).
+
 ## All configuration Options
 
 Here's a table of all options that you can set:
